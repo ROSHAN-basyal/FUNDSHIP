@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { isStill } from './wide';
 
 export type SheetName = 'lend' | 'quick' | 'unlock' | 'sent' | 'password' | 'mpin' | 'install' | 'news';
 export type Route = {
@@ -64,7 +65,7 @@ export function useRoute() {
       flushSync(() => setRoute(next));
       window.scrollTo(0, next.page === 'home' && !next.request ? homeScroll.current : 0);
     };
-    if (!animate || !('startViewTransition' in document) || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!animate || !('startViewTransition' in document) || isStill()) {
       change();
       return;
     }

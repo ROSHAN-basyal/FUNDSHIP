@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { useApp } from '../lib/app';
-import { isApple } from '../lib/browser';
+import { isAndroid, isApple } from '../lib/browser';
 import {
   disableNotifications, enableNotifications, installPwa, webPushState, type WebPushState,
 } from '../lib/pwa';
@@ -65,7 +65,7 @@ function InstallRow() {
   if (!way) return null;
   return (
     <button type="button" className="row" onClick={() => (way === 'ask' ? void installPwa() : go({ page: 'you', sheet: 'install' }))}>
-      <span className="row-name">Put Fundship on your Home Screen</span>
+      <span className="row-name">{isApple || isAndroid ? 'Put Fundship on your Home Screen' : 'Install Fundship on this computer'}</span>
     </button>
   );
 }
@@ -94,26 +94,28 @@ export function YouPage() {
   }
 
   return (
-    <main className="page">
+    <main className="page halves">
       <header className="bar">
         <button type="button" className="icon-button" onClick={back} aria-label="Back"><ArrowLeft size={22} /></button>
         <h1>You</h1>
       </header>
-      <section className="panel profile">
-        <button type="button" className="photo" onClick={() => file.current?.click()} aria-label="Change your photo">
-          {user.profilePhoto ? <img src={user.profilePhoto} alt="" /> : <Avatar name={user.name} />}
-        </button>
-        <input ref={file} type="file" accept="image/*" hidden onChange={(event) => { void choosePhoto(event.target.files?.[0]); event.target.value = ''; }} />
-        <p>
-          <b>{user.name}</b>
-          <span>Your ID is {user.credentialId}</span>
-        </p>
-        <button type="button" className="text-button" onClick={() => void copyId()} aria-label="Copy your ID">Copy</button>
-      </section>
-      <section>
-        <h2>Add someone</h2>
-        <AddPerson />
-      </section>
+      <div>
+        <section className="panel profile">
+          <button type="button" className="photo" onClick={() => file.current?.click()} aria-label="Change your photo">
+            {user.profilePhoto ? <img src={user.profilePhoto} alt="" /> : <Avatar name={user.name} />}
+          </button>
+          <input ref={file} type="file" accept="image/*" hidden onChange={(event) => { void choosePhoto(event.target.files?.[0]); event.target.value = ''; }} />
+          <p>
+            <b>{user.name}</b>
+            <span>Your ID is {user.credentialId}</span>
+          </p>
+          <button type="button" className="text-button" onClick={() => void copyId()} aria-label="Copy your ID">Copy</button>
+        </section>
+        <section>
+          <h2>Add someone</h2>
+          <AddPerson />
+        </section>
+      </div>
       <section>
         <h2>Settings</h2>
         <div className="panel rows">

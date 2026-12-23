@@ -31,28 +31,35 @@ function Requests() {
   const focused = lends.find((item) => item.id === route.request);
   const incoming = invites.length + lends.length;
   const outgoing = queue.length + sentAndWaiting(data).length + data.connectionRequests.length - invites.length;
-  if (incoming + outgoing === 0) return null;
+  const nothing = incoming + outgoing === 0;
   const failed = queue.filter((item) => item.status === 'failed').length;
   const lend = focused || lends[0];
   return (
-    <section>
-      {incoming > 0 && (
+    <section className={nothing ? 'wide-only' : undefined}>
+      {incoming > 0 ? (
         <>
           <h2>For you to confirm <span className="count">{incoming}</span></h2>
           {invites.length > 0 && !focused
             ? <ConnectRequest key={invites[0].id} request={invites[0]} />
             : <LendRequest key={`${lend.id}${focused ? ':focus' : ''}`} lend={lend} focus={Boolean(focused)} />}
         </>
+      ) : (
+        <div className="wide-only">
+          <h2>For you to confirm</h2>
+          <p className="panel empty">Nothing is waiting for you.</p>
+        </div>
       )}
-      <button type="button" className="panel row to-requests" onClick={() => go({ page: 'requests' })}>
-        <span className="row-name">
-          Requests
-          <small className={failed ? 'owe' : ''}>
-            {failed ? `${failed} not sent` : [incoming && `${incoming} incoming`, outgoing && `${outgoing} outgoing`].filter(Boolean).join(' · ')}
-          </small>
-        </span>
-        <ChevronRight size={19} aria-hidden="true" />
-      </button>
+      {!nothing && (
+        <button type="button" className="panel row to-requests" onClick={() => go({ page: 'requests' })}>
+          <span className="row-name">
+            Requests
+            <small className={failed ? 'owe' : ''}>
+              {failed ? `${failed} not sent` : [incoming && `${incoming} incoming`, outgoing && `${outgoing} outgoing`].filter(Boolean).join(' · ')}
+            </small>
+          </span>
+          <ChevronRight size={19} aria-hidden="true" />
+        </button>
+      )}
     </section>
   );
 }
@@ -112,7 +119,7 @@ export function Home() {
   const alone = data.connections.length === 0;
   const news = useNews();
   return (
-    <main className="page">
+    <main className="page home">
       <header className="bar">
         <span className="wordmark"><Logo size={25} /> Fundship</span>
         {!online && <span className="offline" role="status">Offline</span>}
@@ -122,16 +129,18 @@ export function Home() {
         </button>
       </header>
       {news && <NewsHint news={news} onOpen={() => go({ page: 'home', sheet: 'news' })} />}
-      <Requests />
-      {!alone && <Balance />}
-      {alone ? (
-        <section className="panel first-steps">
-          <h1>Who do you share money with?</h1>
-          <p>Add someone by their Fundship ID. Once they accept, you can lend to them and split what you pay for.</p>
-          <AddPerson />
-          <p className="meta">Yours is <b>{data.user.credentialId}</b>, if they’d rather add you.</p>
-        </section>
-      ) : <People />}
+      <div className="side"><Requests /></div>
+      <div className="main">
+        {!alone && <Balance />}
+        {alone ? (
+          <section className="panel first-steps">
+            <h1>Who do you share money with?</h1>
+            <p>Add someone by their Fundship ID. Once they accept, you can lend to them and split what you pay for.</p>
+            <AddPerson />
+            <p className="meta">Yours is <b>{data.user.credentialId}</b>, if they’d rather add you.</p>
+          </section>
+        ) : <People />}
+      </div>
       {!news && <InstallHint onSteps={() => go({ page: 'home', sheet: 'install' })} />}
     </main>
   );

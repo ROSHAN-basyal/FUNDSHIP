@@ -43,7 +43,7 @@ export function PersonPage({ id }: { id: string }) {
   const rest = history.filter((item) => !toConfirm.includes(item));
 
   return (
-    <main className="page">
+    <main className="page person">
       <header className="bar">
         <button type="button" className="icon-button" onClick={back} aria-label="Back"><ArrowLeft size={22} /></button>
         {person && <><Avatar name={person.name} /><h1>{person.name}</h1><LendButton personId={person.id} /></>}
@@ -52,19 +52,21 @@ export function PersonPage({ id }: { id: string }) {
         <section className="panel first-steps"><h1>This person isn’t in your list.</h1><p>They may have been removed, or the link is old.</p></section>
       ) : (
         <>
-          <section className="tiles">
-            <BalanceTile
-              label={person.amount > 0 ? 'Owes you' : person.amount < 0 ? 'You owe them' : 'You two are settled'}
-              balance={person.amount}
-            />
-          </section>
-          {toConfirm.length > 0 && (
-            <section>
-              <h2>For you to confirm <span className="count">{toConfirm.length}</span></h2>
-              {toConfirm.map((lend) => <LendRequest key={lend.id} lend={lend} />)}
+          <div className="side">
+            <section className="tiles">
+              <BalanceTile
+                label={person.amount > 0 ? 'Owes you' : person.amount < 0 ? 'You owe them' : 'You two are settled'}
+                balance={person.amount}
+              />
             </section>
-          )}
-          <section>
+            {toConfirm.length > 0 && (
+              <section>
+                <h2>For you to confirm <span className="count">{toConfirm.length}</span></h2>
+                {toConfirm.map((lend) => <LendRequest key={lend.id} lend={lend} />)}
+              </section>
+            )}
+          </div>
+          <section className="main">
             <h2>History</h2>
             {rest.length === 0
               ? <p className="empty">Nothing yet. What you lend each other shows up here.</p>

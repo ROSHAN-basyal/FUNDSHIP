@@ -53,6 +53,7 @@ export function MpinPad({ onComplete, busy, error }: {
         {[0, 1, 2, 3].map((index) => <i key={index} className={index < digits.length ? 'on' : ''} />)}
       </div>
       <p className="field-error" role="alert">{!digits && error ? error.message : ''}</p>
+      <p className="meta mpin-type">Type your 4 digits.</p>
       <div className="keypad">
         {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
           <button type="button" key={digit} onClick={() => press(digit)}>{digit}</button>

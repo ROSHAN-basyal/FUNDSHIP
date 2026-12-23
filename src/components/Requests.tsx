@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApp } from '../lib/app';
 import { ago, money, shortName } from '../lib/format';
+import { isWide } from '../lib/wide';
 import { Avatar } from './Avatar';
 import type { ConnectionRequest, Lend } from '../types';
 
@@ -44,7 +45,7 @@ export function SureButton({ label, sure, className = 'text-button', busy, onSur
         setAsking(!asking);
       }}
     >
-      {asking ? sure : label}
+      {asking ? (isWide() ? sure.replace(/^Tap/, 'Click') : sure) : label}
     </button>
   );
 }

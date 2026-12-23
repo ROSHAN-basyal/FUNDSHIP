@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { money } from '../lib/format';
+import { isStill } from '../lib/wide';
 
 /** An amount that rolls to its new value instead of jumping. */
 export function RollingMoney({ amount }: { amount: number }) {
@@ -9,7 +10,7 @@ export function RollingMoney({ amount }: { amount: number }) {
     const start = from.current;
     from.current = amount;
     if (start === amount) return;
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (isStill()) {
       setShown(amount);
       return;
     }

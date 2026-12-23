@@ -9,6 +9,7 @@ import { PersonPage } from './components/Person';
 import { RequestsPage } from './components/RequestsPage';
 import { Sheet, usePresence } from './components/Sheet';
 import { FirstMpin, FirstPassword, SignIn } from './components/SignIn';
+import { TopBar } from './components/TopBar';
 import { YouPage } from './components/You';
 import { DownloadPage } from './components/DownloadPage';
 import { ApiError, cachedBootstrap, getBootstrap, getSync, mutate, rememberBootstrap, request, session, unlock } from './lib/api';
@@ -186,6 +187,7 @@ function Shell({ data, onData }: { data: Bootstrap; onData(next: Bootstrap): voi
 
   return (
     <AppProvider value={app}>
+      <TopBar />
       {route.page === 'person' ? <PersonPage key={route.id} id={route.id!} />
         : route.page === 'requests' ? <RequestsPage />
           : route.page === 'you' ? <YouPage />

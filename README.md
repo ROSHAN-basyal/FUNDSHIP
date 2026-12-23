@@ -47,6 +47,7 @@ Set `SAJILO_SEED_DEMO=true` before that first start for five people, connections
 - Confirming asks for a fingerprint or MPIN on Android and for the MPIN on the web, at most once every five minutes while the app stays open. Declining and taking back ask for a second tap instead.
 - History is readable offline, and lends made offline are sent once the phone is connected again.
 - You stay signed in for 30 days after you last used Fundship. Each use starts them again, written down at most once a day.
+- On a PC (900 px and wider) there is one bar on top and two columns, with plain dialogs and no motion. Phones keep their own layout (last part of `src/styles.css`, `src/lib/wide.ts`).
 - When there is a new version, Home says so and shows what changed (`public/whats-new.json` on the web, the update manager on Android).
 - Accounts are issued by an administrator. The first sign-in replaces the issued password and sets an MPIN.
 

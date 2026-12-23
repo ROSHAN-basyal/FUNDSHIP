@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { isStill } from '../lib/wide';
 
-const LEAVE_MS = 240;
+/** As long as the closing animation in styles.css. */
+const leaveMs = () => (isStill() ? 120 : 240);
 
 /** Keeps the last value around while its exit animation plays. */
 export function usePresence<T>(value: T | undefined) {
@@ -11,7 +13,7 @@ export function usePresence<T>(value: T | undefined) {
       setShown(value);
       return;
     }
-    const timer = window.setTimeout(() => setShown(undefined), LEAVE_MS);
+    const timer = window.setTimeout(() => setShown(undefined), leaveMs());
     return () => clearTimeout(timer);
   }, [value]);
   return { shown: value ?? shown, leaving: value === undefined && shown !== undefined };

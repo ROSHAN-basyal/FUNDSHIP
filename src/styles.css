@@ -108,11 +108,13 @@ input:not([role='switch']):focus-visible, .sheet:focus-visible { outline: none; 
   width: min(var(--column), 100%); margin: 0 auto;
   padding: 0 var(--gutter) calc(36px + env(safe-area-inset-bottom));
 }
-.page > section { margin-top: 24px; }
-.page > .bar + section { margin-top: 16px; }
+.page section { margin-top: 24px; }
+/* Columns on a PC. On a phone everything simply follows each other. */
+.page > div { display: contents; }
+.topbar, .wide-only, .mpin-type { display: none; }
 .page h2 { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 1rem; font-weight: 600; }
 .count { display: grid; min-width: 22px; height: 22px; place-items: center; padding: 0 7px; border-radius: 11px; background: var(--theme); color: #fff; font-size: .79rem; }
-.bar { position: sticky; z-index: 3; top: 0; display: flex; min-height: calc(62px + env(safe-area-inset-top)); align-items: center; gap: 12px; margin: 0 calc(-1 * var(--gutter)); padding: calc(8px + env(safe-area-inset-top)) var(--gutter) 8px; border-bottom: 1px solid var(--rule); background: var(--page); }
+.bar { position: sticky; z-index: 3; top: 0; display: flex; min-height: calc(62px + env(safe-area-inset-top)); align-items: center; gap: 12px; margin: 0 calc(-1 * var(--gutter)) -8px; padding: calc(8px + env(safe-area-inset-top)) var(--gutter) 8px; border-bottom: 1px solid var(--rule); background: var(--page); }
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   /* Glass: the page passes below, softly out of focus. */
   .bar { background: rgb(247 247 245 / .78); -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5); }
@@ -372,6 +374,96 @@ label.field > div:focus-within, .field-box:focus-within { border-color: var(--th
   .sheet-body { padding-right: 24px; padding-left: 24px; padding-bottom: 24px; }
   @keyframes dialog-in { from { opacity: 0; transform: translateY(18px) scale(.97); } }
   @keyframes dialog-out { to { opacity: 0; transform: translateY(10px) scale(.98); } }
+}
+
+/* A PC: a bar with the ways around, two columns, and controls sized for a mouse.
+   Nothing floats, blurs, bounces or slides here. src/lib/wide.ts has the same width. */
+@media (min-width: 900px) {
+  :root { --gutter: 24px; --lit: none; font-size: 16px; }
+  html { scrollbar-gutter: auto; overflow-y: scroll; }
+  /* The page behind stays put, and the strip where its scrollbar was goes dark with it. */
+  html.has-sheet { overflow: hidden; scrollbar-gutter: stable; }
+  html.has-sheet:not(:has(.sheet.leaving)) { background: #a5a8a6; }
+  body { min-height: 100dvh; background: var(--page); }
+  .wide-only { display: block; }
+
+  .topbar { position: sticky; z-index: 3; top: 0; display: block; border-bottom: 1px solid var(--rule); background: var(--paper); }
+  .topbar > div { display: flex; width: min(1040px, 100%); height: 60px; align-items: center; gap: 12px; margin: 0 auto; padding: 0 var(--gutter); }
+  .topbar nav { display: flex; height: 100%; margin: 0 auto 0 20px; gap: 4px; }
+  .topbar nav button { position: relative; display: flex; align-items: center; gap: 7px; padding: 0 12px; color: var(--soft); font-weight: 500; }
+  .topbar nav button:hover, .topbar-you:hover { color: var(--ink); }
+  .topbar nav [aria-current] { color: var(--ink); font-weight: 600; }
+  .topbar nav [aria-current]::after { content: ''; position: absolute; right: 12px; bottom: -1px; left: 12px; height: 2px; background: var(--theme); }
+  .topbar-you { display: flex; height: 40px; align-items: center; gap: 9px; padding-left: 6px; color: var(--soft); font-weight: 500; }
+  .topbar-you[aria-current] { color: var(--ink); font-weight: 600; }
+  .topbar-you img, .topbar-you .avatar { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; font-size: .72rem; }
+
+  .page { display: grid; width: min(1040px, 100%); grid-template-columns: minmax(0, 1fr) 360px; align-items: start; gap: 0 28px; padding-top: 28px; padding-bottom: 56px; }
+  .page.halves { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .page > div { display: block; }
+  .page > .bar, .page > .hint { grid-column: 1 / -1; }
+  .page > .main { grid-column: 1; grid-row: 2; }
+  .page > .side { grid-column: 2; grid-row: 2; }
+  .page section, .page > section { margin-top: 28px; }
+  .page > section, .page > div > section:first-child { margin-top: 0; }
+  .page > .hint { margin-bottom: 24px; }
+  .page h2 { min-height: 24px; }
+  /* The bar has the way back. A person keeps an arrow, because they are not in it. */
+  .page > .bar { position: static; min-height: 0; margin: 0 0 20px; padding: 0; border: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .home > .bar, .halves > .bar .icon-button, .person > .bar .button { display: none; }
+  .bar h1 { font-size: 1.5rem; }
+  .bar .icon-button { margin: 0 -4px 0 -10px; }
+
+  .button { min-height: 42px; padding: 0 18px; border-radius: 8px; font-size: .97rem; }
+  .button.small { min-height: 38px; padding: 0 14px; }
+  .button.soft { padding: 0 14px 0 10px; border-radius: 8px; }
+  .button:active { transform: none; }
+  .icon-button { width: 38px; height: 38px; border-radius: 8px; }
+  .panel, .tile, .ask { border-radius: 10px; }
+  .panel :focus-visible { border-radius: 8px; }
+  .tile { padding: 14px 16px; }
+  .tile .figure { font-size: 1.5rem; }
+  .row { min-height: 60px; padding: 9px 16px; }
+  .switch-row, .empty { padding-right: 16px; padding-left: 16px; }
+  .row-actions, .rows .breakdown { padding-right: 16px; padding-left: 16px; }
+  .row-add { width: 32px; height: 32px; margin-right: 16px; border-radius: 8px; }
+  .row-actions .text-button, .notes button { border-radius: 8px; }
+  .ask { padding: 14px 16px; }
+  .ask .breakdown, .chips button, .lend-split, .lend-shares label, .install-icon { border-radius: 8px; }
+  .chips button { min-height: 38px; }
+  .add-person input, label.field > div, .field-box, .lend-search, .field .notes input { border-radius: 8px; }
+  .add-person input, .add-person .button { min-height: 42px; }
+  .field input, .lend .field-box input { height: 42px; font-size: 1rem; }
+  .lend-amount input { height: 50px; font-size: 1.5rem; }
+  .lend-search { height: 38px; }
+  [role='switch'] { width: 42px; height: 24px; }
+  [role='switch']::after, [role='switch']:not(:disabled):active::after, .switch-row:active [role='switch']:not(:disabled)::after { width: 18px; height: 18px; transition-duration: .12s; }
+  [role='switch']:checked::after, [role='switch']:not(:disabled):checked:active::after, .switch-row:active [role='switch']:not(:disabled):checked::after { transform: translateX(18px); }
+
+  .sheet { width: 460px; border: 1px solid var(--rule); border-radius: 12px; box-shadow: 0 12px 32px rgb(31 38 36 / .16); animation: fade-in .12s; }
+  .sheet.leaving { animation: fade-out .12s forwards; }
+  .sheet::backdrop { background: rgb(31 38 36 / .38); -webkit-backdrop-filter: none; backdrop-filter: none; animation-duration: .12s; }
+  .sheet.leaving::backdrop { animation-duration: .12s; }
+  .sheet-head { min-height: 60px; }
+  .ask, .entry, .toast { animation: none; }
+  .toast { border-radius: 8px; background: var(--ink); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .toast:not(.error) { background: var(--ink); -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+  .entry { width: 400px; min-height: 0; margin: max(32px, 14vh) auto 32px; padding: 32px; border: 1px solid var(--rule); border-radius: 12px; background: var(--paper); }
+  .entry > .logo { width: 36px; height: 36px; }
+  .entry h1 { margin-top: 14px; font-size: 1.4rem; }
+
+  /* Four boxes. The keypad stays for a touch screen. */
+  .mpin-dots { gap: 10px; padding-top: 20px; }
+  .mpin-dots i { display: grid; width: 46px; height: 52px; place-items: center; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--rule); transition: none; }
+  .mpin-dots i.on { background: none; box-shadow: inset 0 0 0 1px var(--theme); transform: none; }
+  .mpin-dots i.on::after { content: ''; width: 11px; height: 11px; border-radius: 50%; background: var(--theme); }
+  .mpin-dots.shake { animation: none; }
+  .keypad button { height: 52px; border-radius: 8px; font-size: 1.3rem; }
+}
+@media (min-width: 900px) and (hover: hover) and (pointer: fine) {
+  .keypad { display: none; }
+  .mpin-type { display: block; }
 }
 
 @media (max-width: 359px) {

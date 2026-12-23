@@ -23,3 +23,15 @@
   .download-top { grid-template-columns: minmax(0, 1fr) 420px; align-items: center; padding: 56px 0 96px; }
   .download-steps ol { grid-template-columns: repeat(3, 1fr); gap: 40px; }
 }
+/* Plainer on a PC, like the app itself. */
+@media (min-width: 900px) {
+  .download { width: min(1040px, 100%); }
+  .download .bar { padding: 14px 0; }
+  .download h1 { max-width: 20ch; font-size: 2rem; line-height: 1.2; letter-spacing: 0; }
+  .download h2 { font-size: 1.2rem; }
+  .download h3 { font-size: 1rem; }
+  .download-top { padding: 32px 0 48px; }
+  .download-top > div:first-child > p:not(.meta) { margin: 12px 0 22px; font-size: 1rem; }
+  .download-preview { border-radius: 12px; box-shadow: none; }
+  .download-steps, .download-apple, .download-check { padding: 28px 0; }
+}

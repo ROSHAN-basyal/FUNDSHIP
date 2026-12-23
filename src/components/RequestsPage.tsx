@@ -113,7 +113,7 @@ export function RequestsPage() {
   const outgoing = queue.length + sent.length + invites.length;
   const incoming = data.payments.incoming.length + data.connectionRequests.length - invites.length;
   return (
-    <main className="page">
+    <main className="page halves">
       <header className="bar">
         <button type="button" className="icon-button" onClick={back} aria-label="Back"><ArrowLeft size={22} /></button>
         <h1>Requests</h1>
