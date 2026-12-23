@@ -70,7 +70,7 @@ Upload releases using immutable, versioned names such as:
 FUNDSHIP-2.3-native.apk
 ```
 
-Do not overwrite old version paths. Versioned objects avoid stale CDN caches and
+Do not overwrite or delete old version paths. Versioned objects avoid stale CDN caches and
 make rollback straightforward.
 
 The public URL format is:
@@ -79,8 +79,10 @@ The public URL format is:
 https://PROJECT_REF.supabase.co/storage/v1/object/public/app-releases/FUNDSHIP-2.3-native.apk?download=FUNDSHIP-2.3-native.apk
 ```
 
-Set this complete URL as the Vercel production environment variable
-`VITE_ANDROID_APK_URL`, then redeploy. It is public configuration, not a secret.
+The download page takes this complete URL from `release` in
+`src/components/DownloadPage.tsx`, next to the version, size and SHA-256 of the same
+file. It is public, not a secret. The Vercel variable `VITE_ANDROID_APK_URL` is no
+longer read.
 
 ## Native update manager
 
@@ -132,10 +134,9 @@ still lock out anyone left on 2.3.
 1. Increase `versionCode` and `versionName` in `andriod/app/build.gradle`.
 2. Build and verify the release APK.
 3. Upload it to a new versioned Supabase Storage path.
-4. Update the release metadata in `src/components/DownloadPage.tsx`.
-5. Update `VITE_ANDROID_APK_URL` in Vercel.
-6. Build, test, commit, push, and deploy the backend and download page.
-7. Run `npm run android:release:publish` with the verified artifact metadata.
+4. Update `release` in `src/components/DownloadPage.tsx`: address, version, size, SHA-256.
+5. Build, test, commit, push, and deploy the backend and download page.
+6. Run `npm run android:release:publish` with the verified artifact metadata.
 
 Publishing the database policy is deliberately last. This prevents devices
 from being blocked by a mandatory release whose APK is not yet available.

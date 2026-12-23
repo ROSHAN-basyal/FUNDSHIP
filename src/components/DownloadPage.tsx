@@ -7,8 +7,9 @@ import { Logo } from './Logo';
 import { BalanceTile } from './Money';
 import './download-page.css';
 
-/** Describes the APK behind VITE_ANDROID_APK_URL. Update when publishing. */
+/** The published APK. Change all of it together, once the new file is in Supabase Storage. */
 const release = {
+  url: 'https://oqjdchmbfpbuqulfvbbe.supabase.co/storage/v1/object/public/app-releases/FUNDSHIP-3.0-native.apk?download=FUNDSHIP-3.0-native.apk',
   version: '3.0-native',
   versionCode: 6,
   fileSize: '4.1 MB',
@@ -51,8 +52,6 @@ function Preview() {
 }
 
 export function DownloadPage() {
-  const url = String(import.meta.env.VITE_ANDROID_APK_URL || '').trim();
-  const ready = /^https:\/\/.+\.supabase\.co\/storage\/v1\/object\/public\//i.test(url);
   useEffect(() => {
     const title = document.title;
     document.title = isApple ? 'Fundship for iPhone' : isAndroid ? 'Fundship for Android' : 'Get Fundship';
@@ -80,9 +79,7 @@ export function DownloadPage() {
               </>
             ) : (
               <>
-                {ready
-                  ? <a className="button" href={url} rel="noopener">Download for Android</a>
-                  : <span className="button" aria-disabled="true">Android download coming soon</span>}
+                <a className="button" href={release.url} rel="noopener">Download for Android</a>
                 <p className="meta">{release.fileSize} · {release.minimumAndroid} · Version {release.version}</p>
               </>
             )}
