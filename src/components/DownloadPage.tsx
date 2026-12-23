@@ -9,11 +9,11 @@ import './download-page.css';
 
 /** Describes the APK behind VITE_ANDROID_APK_URL. Update when publishing. */
 const release = {
-  version: '2.3-native',
-  versionCode: 5,
-  fileSize: '4.6 MB',
+  version: '3.0-native',
+  versionCode: 6,
+  fileSize: '4.1 MB',
   minimumAndroid: 'Android 7.0 or newer',
-  sha256: '19270760fd3b4977a30d31776bc5516365aff8a09ca7f489f8b7325ca6c0b011',
+  sha256: '2e50e516997c5f8e7ff5a6c89bcec354eaa32356856015c24efe8924dbfe1152',
 };
 
 const STEPS = [
@@ -95,7 +95,7 @@ export function DownloadPage() {
             {STEPS.map(([title, detail]) => <li key={title}><h3>{title}</h3><p>{detail}</p></li>)}
           </ol>
           <p className="meta">
-            Installed an early test build over USB? Remove it once first, including from Private Space or cloned profiles.
+            Have an older Fundship? Remove it once first, including from Private Space or cloned profiles. Your account and balances stay.
           </p>
         </section>}
         {!isAndroid && !isStandalonePwa() && (

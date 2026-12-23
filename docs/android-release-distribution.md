@@ -118,6 +118,15 @@ new version when every older build must update. For a dismissible update, use
 `--priority optional` and retain the oldest version that may continue in
 `--minimum-supported-version-code`.
 
+## New signing key in 3.0
+
+The key that signed `2.3-native` was lost, so `3.0-native` (version code 6) is signed
+with a new one. Android refuses it as an update over 2.3: people remove the old app
+once and install 3.0 from `/download`. Do not publish a release policy for 3.0. The
+updater in 2.3 rejects the new signature, and a mandatory policy would lock those
+people out. Policies work again from the next version on, but set as mandatory they
+still lock out anyone left on 2.3.
+
 ## Publishing a later version
 
 1. Increase `versionCode` and `versionName` in `andriod/app/build.gradle`.
