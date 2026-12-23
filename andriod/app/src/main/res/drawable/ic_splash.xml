@@ -1,0 +1,8 @@
+<!-- Android shows the middle two thirds of a splash icon, so the mark is drawn smaller here. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="57" android:pivotY="54" android:scaleX="0.56" android:scaleY="0.56" android:translateX="-3">
+        <path android:fillColor="#FF14453A" android:pathData="M27,20h55v15H44v14h30v15H44v24H27z" />
+        <path android:fillColor="#FFDD704A" android:pathData="M78,69a10,10 0,1 0,0 20,10 10,0 0,0 0,-20" />
+    </group>
+</vector>

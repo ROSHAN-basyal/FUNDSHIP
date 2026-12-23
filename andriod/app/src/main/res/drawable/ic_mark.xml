@@ -1,0 +1,8 @@
+<!-- The F on its own, in ink on paper. The launcher icon has the same shape. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp" android:height="32dp" android:viewportWidth="63" android:viewportHeight="71">
+    <group android:translateX="-26" android:translateY="-19">
+        <path android:fillColor="#FF14453A" android:pathData="M27,20h55v15H44v14h30v15H44v24H27z" />
+        <path android:fillColor="#FFDD704A" android:pathData="M78,69a10,10 0,1 0,0 20,10 10,0 0,0 0,-20" />
+    </group>
+</vector>

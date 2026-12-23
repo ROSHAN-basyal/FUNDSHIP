@@ -1,6 +1,20 @@
-# Sajilo Android project
+# Fundship for Android
 
-This is the native Android Studio project for Sajilo. It is generated and synchronized through Capacitor, while its custom poll-notification and biometric code lives in `app/src/main/java/com/sajilo/split/`.
+This is the native Android Studio project for Fundship. Its screens are built in
+Java from Android Views, in `app/src/main/java/com/sajilo/split/`:
+
+| Files | What they hold |
+|---|---|
+| `MainActivity` | The session, the data, sync, and moving between pages |
+| `HomePage`, `RequestsPage`, `PersonPage`, `YouPage` | The pages. They are built once and then follow the data |
+| `LendSheet`, `Sheets`, `Requests` | Lending, the smaller sheets, and confirming or declining |
+| `NativeUi`, `FundshipSheet`, `LiveList` | The shared look, the bottom sheet, and lists that only rebuild what changed |
+| `Glass` | The blurred header, the soft page behind a sheet, and lit edges. Without blur before Android 12 |
+| `Format`, `Ledger` | Wording and rules without Android classes, covered by unit tests |
+
+The typeface is [Anek](https://github.com/EkType/Anek) by Ek Type, under the SIL
+Open Font License. The files in `res/font` hold Latin and the `रु` sign; other
+scripts use the phone's own font.
 
 ## Build and verify
 
@@ -24,10 +38,10 @@ npm run android:install
 
 The install command creates an ADB reverse tunnel for TCP port 8787, installs the debug APK, and launches the main activity.
 
-## Notification behavior
+## Notifications
 
-Polls use channel `poll_alerts_v1` at maximum importance. Android 13+ asks the user for notification permission after login. On Android versions that restrict full-screen intents, the app checks special access and offers a direct settings link; without that access, the same alert remains available as a heads-up and lock-screen notification.
-
-Incoming payments use a separate `payment_requests_v1` high-importance channel. Financial details remain private on the lock screen, and each notification opens Sajilo through its Review action.
-
-The current development delivery path is local: once the app receives or discovers an open poll, native Android presents the alert and owns dismissal/re-notification. Production background delivery from the server still requires an FCM project and its private deployment credentials.
+There is one channel, `payment_requests_v1`, for lends that wait for an answer. The
+lock screen only says that someone lent you money. Tapping the notification opens
+the request on Home. While the app is open, requests appear there without a
+notification. See [background notifications](../docs/android-background-notifications.md)
+for the Firebase setup.

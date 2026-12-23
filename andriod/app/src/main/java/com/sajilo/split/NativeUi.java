@@ -1,198 +1,435 @@
 package com.sajilo.split;
 
+import android.animation.TimeInterpolator;
 import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.content.res.ColorStateList;
-import android.graphics.Rect;
+import android.text.InputType;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.TextPaint;
+import android.text.style.MetricAffectingSpan;
+import android.transition.ChangeBounds;
+import android.transition.Fade;
+import android.transition.TransitionManager;
+import android.transition.TransitionSet;
+import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ImageView;
-import android.widget.ArrayAdapter;
+import android.view.animation.PathInterpolator;
+import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.Spinner;
 import android.widget.TextView;
-import android.text.InputType;
 
 import androidx.annotation.DrawableRes;
-import androidx.appcompat.content.res.AppCompatResources;
-import androidx.core.graphics.drawable.DrawableCompat;
+import androidx.annotation.FontRes;
+import androidx.annotation.NonNull;
+import androidx.appcompat.widget.AppCompatEditText;
+import androidx.appcompat.widget.AppCompatImageView;
+import androidx.appcompat.widget.AppCompatTextView;
+import androidx.core.content.res.ResourcesCompat;
+import androidx.core.graphics.drawable.RoundedBitmapDrawable;
+import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory;
+import androidx.core.view.ViewCompat;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.text.NumberFormat;
-import java.text.SimpleDateFormat;
-import java.util.ArrayList;
-import java.util.Date;
-import java.util.List;
-import java.util.Locale;
-import java.util.TimeZone;
-
+/** The shared look: neutral page, bordered panels, one typeface. Colour only speaks about money: green is owed to you, red you owe. */
 final class NativeUi {
-    static final int BG = Color.rgb(247,245,238);
-    static final int PAPER = Color.rgb(255,253,250);
-    static final int INK = Color.rgb(23,59,53);
-    static final int INK_2 = Color.rgb(36,75,68);
-    static final int MUTED = Color.rgb(120,130,125);
-    static final int GREEN = Color.rgb(39,129,108);
-    static final int GREEN_SOFT = Color.rgb(228,242,237);
-    static final int RED = Color.rgb(200,85,73);
-    static final int RED_SOFT = Color.rgb(251,235,228);
-    static final int ORANGE = Color.rgb(221,112,74);
-    static final int LINE = Color.rgb(228,226,216);
-    static final int POSITIVE = Color.rgb(30,98,85);
-    static final int NEGATIVE = Color.rgb(157,78,69);
-    static final int SAND = Color.rgb(233,223,200);
+    static final int BACKGROUND = 0xFFF7F7F5;
+    static final int PAPER = 0xFFFFFFFF;
+    static final int WASH = 0xFFF0F0EE;
+    static final int RULE = 0xFFE4E4E1;
+    static final int INK = 0xFF1F2624;
+    /** What you press, what is chosen, what is active. Darker than the green of money. */
+    static final int THEME = 0xFF14453A;
+    static final int SOFT = 0xFF636A67;
+    static final int FAINT = 0xFF9A9F9C;
+    static final int OWED = 0xFF1F7A64;
+    static final int OWED_SOFT = 0xFFECF5F1;
+    static final int OWED_RULE = 0xFFD0E4DC;
+    static final int OWE = 0xFFB8493C;
+    static final int OWE_SOFT = 0xFFFBF1EE;
+    static final int OWE_RULE = 0xFFEED8D2;
+    static final int AVATAR = 0xFFE8E9E6;
+
+    static final TimeInterpolator SPRING = new PathInterpolator(.2f, .9f, .25f, 1f);
+    static final TimeInterpolator LEAVE = new PathInterpolator(.4f, 0f, .8f, .3f);
+
+    static final int REGULAR = R.font.anek_regular;
+    static final int MEDIUM = R.font.anek_medium;
+    static final int SEMIBOLD = R.font.anek_semibold;
 
     private NativeUi() {}
 
-    static int dp(Context context, float value) { return Math.round(value * context.getResources().getDisplayMetrics().density); }
+    static int dp(Context context, float value) {
+        return Math.round(value * context.getResources().getDisplayMetrics().density);
+    }
 
-    static TextView text(Context context, String value, float sp, int color, boolean bold) {
-        TextView view = new TextView(context);view.setText(value);view.setTextSize(sp);view.setTextColor(color);
-        view.setGravity(Gravity.CENTER_VERTICAL);view.setFontFeatureSettings("kern");view.setIncludeFontPadding(false);
-        if (bold) view.setTypeface(Typeface.create(sp >= 20 ? "sans-serif" : "sans-serif-medium", Typeface.BOLD));
-        else view.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        if (sp >= 20) view.setLetterSpacing(-.025f);
+    static Typeface font(Context context, @FontRes int font) {
+        Typeface typeface = ResourcesCompat.getFont(context, font);
+        return typeface == null ? Typeface.DEFAULT : typeface;
+    }
+
+    static <T extends TextView> T style(T view, float sp, int color, @FontRes int font) {
+        view.setTextSize(sp);
+        view.setTextColor(color);
+        view.setTypeface(font(view.getContext(), font));
+        view.setIncludeFontPadding(false);
+        view.setLineSpacing(0, 1.12f);
         return view;
     }
 
-    static TextView button(Context context, String value, int foreground, int background, float radiusDp) {
-        TextView view = text(context,value,14,foreground,true);view.setGravity(Gravity.CENTER);view.setClickable(true);view.setFocusable(true);
-        view.setBackground(ripple(context,shape(context,background,radiusDp)));view.setPadding(dp(context,12),0,dp(context,12),0);
+    static TextView text(Context context, CharSequence value, float sp, int color, @FontRes int font) {
+        TextView view = style(new AppCompatTextView(context), sp, color, font);
+        view.setText(value);
         return view;
     }
 
-    static TextView avatar(Context context, String name, String color, int sizeDp) {
-        String[] parts = name.trim().split("\\s+");String initials = parts.length == 1 ? parts[0].substring(0,Math.min(2,parts[0].length())) : parts[0].substring(0,1)+parts[parts.length-1].substring(0,1);
-        TextView view = text(context,initials.toUpperCase(Locale.US),12,Color.WHITE,true);view.setGravity(Gravity.CENTER);
-        int fallback = Color.rgb(93,119,166);int parsed;try { parsed=Color.parseColor(color); } catch(Exception ignored) { parsed=fallback; }
-        view.setBackground(shape(context,parsed,sizeDp/2f));view.setLayoutParams(new ViewGroup.LayoutParams(dp(context,sizeDp),dp(context,sizeDp)));return view;
+    static TextView meta(Context context, CharSequence value) {
+        TextView view = text(context, value, 14.5f, SOFT, REGULAR);
+        view.setGravity(Gravity.CENTER_VERTICAL);
+        return view;
+    }
+
+    static TextView heading(Context context, CharSequence value, float sp) {
+        TextView view = text(context, value, sp, INK, SEMIBOLD);
+        view.setLetterSpacing(-.015f);
+        view.setLineSpacing(0, 1);
+        ViewCompat.setAccessibilityHeading(view, true);
+        return view;
+    }
+
+    /** Puts one part of a sentence in a heavier weight. */
+    static CharSequence emphasize(Context context, String sentence, String part) {
+        SpannableStringBuilder result = new SpannableStringBuilder(sentence);
+        int start = sentence.indexOf(part);
+        if (start >= 0) result.setSpan(new FontSpan(font(context, SEMIBOLD)), start, start + part.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return result;
     }
 
     static GradientDrawable shape(Context context, int color, float radiusDp) {
-        GradientDrawable drawable = new GradientDrawable();drawable.setColor(color);drawable.setCornerRadius(dp(context,radiusDp));return drawable;
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(context, radiusDp));
+        return drawable;
     }
 
-    static GradientDrawable outlined(Context context, int color, int strokeColor, float radiusDp) {
-        GradientDrawable drawable=shape(context,color,radiusDp);drawable.setStroke(dp(context,1),strokeColor);return drawable;
+    static GradientDrawable outlined(Context context, int color, int border, float radiusDp) {
+        GradientDrawable drawable = shape(context, color, radiusDp);
+        drawable.setStroke(Math.max(1, dp(context, 1)), border);
+        return drawable;
     }
 
-    static GradientDrawable topRounded(Context context,int color,float radiusDp){GradientDrawable drawable=new GradientDrawable();drawable.setColor(color);float radius=dp(context,radiusDp);drawable.setCornerRadii(new float[]{radius,radius,radius,radius,0,0,0,0});return drawable;}
-
-    static RippleDrawable ripple(Context context, GradientDrawable background) {
-        return new RippleDrawable(ColorStateList.valueOf(Color.argb(28,23,59,53)),background,null);
+    /** A bordered box that holds what belongs together, with hairlines between its parts. */
+    static <T extends LinearLayout> T panel(T view) {
+        view.setBackground(outlined(view.getContext(), PAPER, RULE, 18));
+        view.setClipToOutline(true);
+        return divided(view);
     }
 
-    static ImageView icon(Context context, @DrawableRes int drawable, int tint, int paddingDp) {
-        ImageView view=new ImageView(context);android.graphics.drawable.Drawable source=AppCompatResources.getDrawable(context,drawable);
-        if(source!=null){source=DrawableCompat.wrap(source.mutate());DrawableCompat.setTint(source,tint);view.setImageDrawable(source);}
-        view.setScaleType(ImageView.ScaleType.CENTER_INSIDE);view.setPadding(dp(context,paddingDp),dp(context,paddingDp),dp(context,paddingDp),dp(context,paddingDp));return view;
+    static <T extends LinearLayout> T divided(T view) {
+        GradientDrawable hairline = new GradientDrawable();
+        hairline.setColor(RULE);
+        hairline.setSize(-1, Math.max(1, dp(view.getContext(), 1)));
+        view.setDividerDrawable(hairline);
+        view.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
+        return view;
     }
 
-    static ImageView iconButton(Context context,@DrawableRes int drawable,int tint,int background,float radiusDp,int paddingDp){
-        ImageView view=icon(context,drawable,tint,paddingDp);view.setBackground(ripple(context,outlined(context,background,LINE,radiusDp)));view.setClickable(true);view.setFocusable(true);return view;
+    static RippleDrawable ripple(Context context, Drawable content, float radiusDp) {
+        return new RippleDrawable(ColorStateList.valueOf(0x1410201C), content, shape(context, Color.WHITE, radiusDp));
     }
 
-    static EditText input(Context context,String hint,boolean number){
-        EditText input=new EditText(context);input.setHint(hint);input.setTextColor(INK);input.setHintTextColor(Color.rgb(146,154,150));input.setTextSize(14);input.setSingleLine(true);
-        input.setPadding(dp(context,14),0,dp(context,14),0);input.setBackground(outlined(context,Color.WHITE,LINE,12));
-        input.setInputType(number?InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL:InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        keepVisibleWithKeyboard(input);
-        return input;
+    static RippleDrawable ripple(Context context, int color, float radiusDp) {
+        int pressed = Color.luminance(color) < .2f && Color.alpha(color) > 0 ? 0x40FFFFFF : 0x1410201C;
+        return new RippleDrawable(
+            ColorStateList.valueOf(pressed),
+            Color.alpha(color) == 0 ? null : shape(context, color, radiusDp),
+            shape(context, Color.WHITE, radiusDp)
+        );
     }
 
-    /**
-     * Keeps a field visible after the IME has resized the window. Repeating the
-     * request matters because focus is delivered before the keyboard animation
-     * finishes on many Android versions.
-     */
-    static void keepVisibleWithKeyboard(EditText input) {
-        input.setOnFocusChangeListener((view, focused) -> {
-            if (focused) revealFocusedField(view);
-        });
+    static LinearLayout column(Context context) {
+        LinearLayout view = new LinearLayout(context);
+        view.setOrientation(LinearLayout.VERTICAL);
+        return view;
     }
 
-    static void revealCurrentField(View root) {
-        View focused=root==null?null:root.findFocus();
-        if(focused instanceof EditText)revealFocusedField(focused);
+    static LinearLayout line(Context context) {
+        LinearLayout view = new LinearLayout(context);
+        view.setGravity(Gravity.CENTER_VERTICAL);
+        return view;
     }
 
-    static void revealFocusedField(View field) {
-        Runnable reveal=()->{
-            if(!field.isAttachedToWindow()||!field.hasFocus())return;
-            int breathingRoom=dp(field.getContext(),88);
-            Rect area=new Rect(0,-dp(field.getContext(),8),Math.max(1,field.getWidth()),field.getHeight()+breathingRoom);
-            field.requestRectangleOnScreen(area,true);
-        };
-        field.post(reveal);
-        field.postDelayed(reveal,180);
-        field.postDelayed(reveal,360);
+    static LinearLayout.LayoutParams size(Context context, float width, float height) {
+        return new LinearLayout.LayoutParams(width < 0 ? (int) width : dp(context, width), height < 0 ? (int) height : dp(context, height));
     }
 
-    static TextView fieldLabel(Context context,String value){
-        TextView label=text(context,value.toUpperCase(Locale.US),9,INK_2,true);label.setLetterSpacing(.11f);return label;
+    static LinearLayout.LayoutParams below(Context context, float width, float height, float top) {
+        LinearLayout.LayoutParams params = size(context, width, height);
+        params.topMargin = dp(context, top);
+        return params;
     }
 
-    static LinearLayout labeled(Context context,String label,View field,String helper){
-        LinearLayout block=new LinearLayout(context);block.setOrientation(LinearLayout.VERTICAL);
-        block.addView(fieldLabel(context,label),new LinearLayout.LayoutParams(-1,dp(context,23)));
-        block.addView(field,new LinearLayout.LayoutParams(-1,dp(context,52)));
-        if(helper!=null&&!helper.isEmpty()){
-            TextView help=text(context,helper,10,MUTED,false);help.setPadding(dp(context,2),dp(context,5),0,0);help.setLineSpacing(0,1.08f);
-            block.addView(help,new LinearLayout.LayoutParams(-1,-2));
+    static LinearLayout.LayoutParams fill() { return new LinearLayout.LayoutParams(0, -2, 1); }
+
+    /** The one filled button of a screen. */
+    static TextView button(Context context, String label) { return filled(context, label, 17, 24, 52); }
+    static TextView smallButton(Context context, String label) { return filled(context, label, 16, 18, 44); }
+
+    /** For everything beside the main button. */
+    static TextView quietButton(Context context, String label) {
+        TextView view = action(context, label, INK, 16, 14, 44);
+        view.setBackground(quietBackground(context));
+        return view;
+    }
+
+    static TextView softButton(Context context, String label, @DrawableRes int icon) {
+        TextView view = action(context, label, THEME, 16, 14, 42);
+        view.setBackground(ripple(context, outlined(context, PAPER, RULE, 21), 21));
+        view.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
+        view.setCompoundDrawablePadding(dp(context, 6));
+        return view;
+    }
+
+    private static TextView filled(Context context, String label, float sp, float side, float height) {
+        TextView view = action(context, label, Color.WHITE, sp, side, height);
+        view.setBackground(ripple(context, THEME, 13));
+        return view;
+    }
+
+    private static TextView action(Context context, String label, int color, float sp, float side, float height) {
+        TextView view = style(new ActionText(context), sp, color, SEMIBOLD);
+        view.setText(label);
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(dp(context, side), 0, dp(context, side), 0);
+        view.setMinHeight(dp(context, height));
+        return view;
+    }
+
+    private static RippleDrawable quietBackground(Context context) {
+        return ripple(context, outlined(context, PAPER, RULE, 13), 13);
+    }
+
+    /** A small action inside a line of text or at the end of a panel. */
+    static TextView link(Context context, String label) {
+        TextView view = style(new LinkText(context), 15, THEME, MEDIUM);
+        view.setText(label);
+        view.setGravity(Gravity.CENTER_VERTICAL);
+        view.setMinHeight(dp(context, 48));
+        view.setBackground(ripple(context, Color.TRANSPARENT, 8));
+        return view;
+    }
+
+    /** A small rounded button that looks smaller than the area you can tap. @param on filled, for a choice that is made */
+    static void pill(TextView view, boolean on) {
+        Context context = view.getContext();
+        view.setBackground(new InsetDrawable(ripple(context, outlined(context, on ? THEME : PAPER, on ? THEME : RULE, 17), 17), 0, dp(context, 7), 0, dp(context, 7)));
+        view.setPadding(dp(context, 13), 0, dp(context, 13), 0);
+        view.setTextColor(on ? Color.WHITE : INK);
+    }
+
+    static ImageView iconButton(Context context, @DrawableRes int icon, String description) {
+        ImageView view = new AppCompatImageView(context);
+        view.setImageResource(icon);
+        view.setScaleType(ImageView.ScaleType.CENTER);
+        view.setContentDescription(description);
+        view.setBackground(ripple(context, Color.TRANSPARENT, 24));
+        view.setClickable(true);
+        view.setFocusable(true);
+        return view;
+    }
+
+    static ImageView logo(Context context) {
+        ImageView view = new AppCompatImageView(context);
+        view.setImageResource(R.drawable.ic_mark);
+        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return view;
+    }
+
+    static TextView avatar(Context context, String name, float sizeDp) {
+        TextView view = text(context, Format.initials(name), sizeDp / 2.9f, 0xFF434A47, SEMIBOLD);
+        view.setGravity(Gravity.CENTER);
+        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        view.setBackground(ripple(context, AVATAR, sizeDp / 2));
+        return view;
+    }
+
+    /** Your photo, or your initials when there is none. */
+    static View portrait(Context context, JSONObject user, float sizeDp) {
+        Bitmap bitmap = photo(Ledger.text(user, "profilePhoto"));
+        if (bitmap == null) {
+            View initials = avatar(context, Ledger.text(user, "name"), sizeDp);
+            initials.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            return initials;
         }
-        return block;
+        RoundedBitmapDrawable round = RoundedBitmapDrawableFactory.create(context.getResources(), bitmap);
+        round.setCircular(true);
+        ImageView view = new AppCompatImageView(context);
+        view.setImageDrawable(round);
+        view.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        view.setBackground(ripple(context, WASH, sizeDp / 2));
+        return view;
     }
 
-    static Spinner spinner(Context context,String[] values){
-        Spinner spinner=new Spinner(context,Spinner.MODE_DROPDOWN);
-        spinner.setAdapter(new ArrayAdapter<String>(context,android.R.layout.simple_spinner_item,values){
-            @Override public View getView(int position,View convertView,ViewGroup parent){return spinnerText(getItem(position)+"   ⌄",true,convertView);}
-            @Override public View getDropDownView(int position,View convertView,ViewGroup parent){return spinnerText(getItem(position),false,convertView);}
-            private View spinnerText(String value,boolean selected,View convertView){
-                TextView view=convertView instanceof TextView?(TextView)convertView:NativeUi.text(context,"",14,INK,selected);
-                view.setText(value);view.setTextColor(INK);view.setTextSize(14);view.setGravity(Gravity.CENTER_VERTICAL);view.setPadding(dp(context,14),0,dp(context,14),0);view.setMinHeight(dp(context,52));
-                if(!selected)view.setBackgroundColor(Color.WHITE);
-                return view;
+    private static Bitmap photo(String dataUrl) {
+        int comma = dataUrl.indexOf(',');
+        if (!dataUrl.startsWith("data:image/") || comma < 0) return null;
+        try {
+            byte[] bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT);
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    static EditText input(Context context, String hint, float sp) {
+        EditText view = style(new AppCompatEditText(context), sp, INK, MEDIUM);
+        view.setHint(hint);
+        view.setHintTextColor(FAINT);
+        view.setBackground(null);
+        view.setPadding(0, 0, 0, 0);
+        view.setSingleLine(true);
+        view.setGravity(Gravity.CENTER_VERTICAL);
+        view.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        return view;
+    }
+
+    /** Two taps for things that cannot be undone, without a dialog. */
+    static void sure(TextView view, String label, String question, Runnable onSure) {
+        boolean button = !(view instanceof LinkText);
+        boolean[] asking = { false };
+        Runnable reset = () -> {
+            asking[0] = false;
+            view.setText(label);
+            view.setTextColor(INK);
+            if (button) view.setBackground(quietBackground(view.getContext()));
+        };
+        view.setText(label);
+        view.setOnClickListener(ignored -> {
+            view.removeCallbacks(reset);
+            if (asking[0]) {
+                reset.run();
+                onSure.run();
+                return;
             }
+            asking[0] = true;
+            view.setText(question);
+            view.setTextColor(button ? Color.WHITE : OWE);
+            if (button) view.setBackground(ripple(view.getContext(), OWE, 13));
+            view.postDelayed(reset, 4000);
         });
-        spinner.setPadding(0,0,0,0);spinner.setBackground(outlined(context,Color.WHITE,LINE,12));spinner.setPopupBackgroundDrawable(shape(context,Color.WHITE,12));spinner.setDropDownVerticalOffset(dp(context,3));
-        return spinner;
     }
 
-    static LinearLayout sectionCard(Context context){
-        LinearLayout card=new LinearLayout(context);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(context,13),dp(context,13),dp(context,13),dp(context,13));card.setBackground(outlined(context,Color.WHITE,LINE,16));return card;
+    static void busy(TextView button, boolean busy, String label) {
+        button.setEnabled(!busy);
+        button.setAlpha(busy ? .5f : 1f);
+        button.setText(label);
     }
 
-    static void elevate(View view,float dp){view.setElevation(NativeUi.dp(view.getContext(),dp));}
-
-    static <T extends ViewGroup.MarginLayoutParams> T margins(Context context,T params,int left,int top,int right,int bottom) {
-        params.setMargins(dp(context,left),dp(context,top),dp(context,right),dp(context,bottom));return params;
+    /** Animates whatever is added, removed or moved inside the view next. */
+    static void animateChanges(ViewGroup scene) {
+        if (!scene.isLaidOut() || !scene.isShown()) return;
+        TransitionManager.beginDelayedTransition(scene, new TransitionSet()
+            .addTransition(new Fade())
+            .addTransition(new ChangeBounds())
+            .setOrdering(TransitionSet.ORDERING_TOGETHER)
+            .setDuration(260)
+            .setInterpolator(SPRING));
     }
 
-    static List<JSONObject> objects(JSONArray array) {
-        List<JSONObject> values=new ArrayList<>();if(array==null)return values;for(int index=0;index<array.length();index++){JSONObject value=array.optJSONObject(index);if(value!=null)values.add(value);}return values;
+    /** Updates every "5 min ago" below the view. */
+    static void refreshTimes(View view) {
+        if (view instanceof TimeText) ((TimeText) view).refresh();
+        if (!(view instanceof ViewGroup)) return;
+        ViewGroup group = (ViewGroup) view;
+        for (int index = 0; index < group.getChildCount(); index++) refreshTimes(group.getChildAt(index));
     }
 
-    static String money(double amount) { return "रु " + NumberFormat.getIntegerInstance(new Locale("en","NP")).format(Math.round(amount)); }
+    /** Tells TalkBack that a styled text is a button. */
+    private static class ActionText extends AppCompatTextView {
+        ActionText(Context context) {
+            super(context);
+            setClickable(true);
+            setFocusable(true);
+        }
 
-    static String displayName(String value) {
-        String[] parts=value.trim().split("\\s+");if(parts.length<2)return value;return parts[0]+"_("+parts[parts.length-1].substring(0,1).toUpperCase(Locale.US)+")";
+        @Override public CharSequence getAccessibilityClassName() { return Button.class.getName(); }
     }
 
-    static String eventTime(String iso) {
-        try { SimpleDateFormat parser=new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSX",Locale.US);parser.setTimeZone(TimeZone.getTimeZone("UTC"));Date date=parser.parse(iso);return new SimpleDateFormat("h:mm a",Locale.US).format(date); }
-        catch(Exception ignored){ try { Date date=new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssX",Locale.US).parse(iso);return new SimpleDateFormat("h:mm a",Locale.US).format(date); } catch(Exception second){return "";} }
+    private static final class LinkText extends ActionText {
+        LinkText(Context context) { super(context); }
     }
 
-    static String relative(String iso) {
-        try { SimpleDateFormat parser=new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSX",Locale.US);Date date=parser.parse(iso);long minutes=Math.max(0,(System.currentTimeMillis()-date.getTime())/60000);if(minutes<1)return "now";if(minutes<60)return minutes+"m ago";long hours=minutes/60;if(hours<24)return hours+"h ago";return (hours/24)+"d ago"; }
-        catch(Exception ignored){return "";}
+    /** A line of text that ends in, or is, a relative time. */
+    static final class TimeText extends AppCompatTextView {
+        private final String before;
+        private final String iso;
+        private final String after;
+
+        TimeText(Context context, String before, String iso, String after) {
+            super(context);
+            this.before = before;
+            this.iso = iso;
+            this.after = after;
+            style(this, 14.5f, SOFT, REGULAR);
+            refresh();
+        }
+
+        void refresh() {
+            String next = before + Format.ago(iso) + after;
+            if (!next.contentEquals(getText())) setText(next);
+        }
+    }
+
+    /** One line of a panel. */
+    static final class Row extends LinearLayout {
+        Row(Context context) {
+            super(context);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setMinimumHeight(dp(context, 64));
+            setPadding(dp(context, 14), dp(context, 10), dp(context, 14), dp(context, 10));
+        }
+
+        void onTap(Runnable action) {
+            setBackground(ripple(getContext(), Color.TRANSPARENT, 0));
+            setFocusable(true);
+            setOnClickListener(ignored -> action.run());
+        }
+
+        @Override public CharSequence getAccessibilityClassName() {
+            return hasOnClickListeners() ? Button.class.getName() : super.getAccessibilityClassName();
+        }
+    }
+
+    /** The bordered box around a text field, darker while you type in it. */
+    static final class FieldBox extends LinearLayout {
+        FieldBox(Context context, EditText field) {
+            super(context);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setPadding(dp(context, 14), 0, dp(context, 14), 0);
+            GradientDrawable box = outlined(context, Color.WHITE, RULE, 13);
+            setBackground(box);
+            field.setOnFocusChangeListener((view, focused) ->
+                box.setStroke(focused ? dp(context, 1.5f) : Math.max(1, dp(context, 1)), focused ? THEME : RULE));
+        }
+    }
+
+    private static final class FontSpan extends MetricAffectingSpan {
+        private final Typeface typeface;
+        FontSpan(Typeface typeface) { this.typeface = typeface; }
+        @Override public void updateMeasureState(@NonNull TextPaint paint) { paint.setTypeface(typeface); }
+        @Override public void updateDrawState(TextPaint paint) { paint.setTypeface(typeface); }
     }
 }

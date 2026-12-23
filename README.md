@@ -1,13 +1,15 @@
-# FUNDSHIP — group polls and shared payments
+# Fundship
+
+Remember who paid, so nobody has to ask. You write down what you lent, the other
+person confirms it, and Fundship keeps one balance per person.
+
+Fundship is a native Android app and an installable web app on one API. Local
+development uses Express and SQLite; production runs the same Express API as a
+Vercel Function with Supabase Postgres. Android is written in Java with Android
+Views; it does not use a WebView or package the web client.
 
 See [offline, PWA, and notification behavior](docs/offline-pwa-notifications.md)
 for platform support, security, deployment variables, and operating-system limits.
-
-FUNDSHIP includes a native Android client and a responsive installable web app
-for the supplied group-poll and personal-ledger specification. Local development
-uses Express and SQLite; production uses the same Express API as a Vercel
-Function with Supabase Postgres. Android uses Java, Android Views, RecyclerView,
-and ViewPager2; it does not use a WebView or package the web client.
 
 ## Run locally
 
@@ -18,7 +20,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`.
+Open `http://localhost:5173`. To try it on a phone on the same Wi-Fi, open the address Vite prints next to **Network**. Offline use, notifications and installing need the deployed `https` site.
 
 Demo accounts:
 
@@ -29,19 +31,24 @@ Demo accounts:
 
 The database is created and seeded at `server/data/sajilo.db` on first API start. Remove or move that file while the server is stopped to restore the original seed on the next start.
 
-## Included flows
+Set `SAJILO_SEED_DEMO=true` before that first start for five people, connections, and sample lends to look at.
 
-- System-issued credential login, first-login fingerprint enrollment, biometric return login, password change, MPIN verification/change, and payment-linked phone-number setup.
-- Administrator-issued beta accounts with mandatory first-login password replacement and one-time personal MPIN setup.
-- Netted person-to-person ledger with incoming/outgoing pending requests.
-- Lend requests, individual requests, single or bulk biometric-first verification, equal/manual group splits, and verified bilateral transaction history.
-- Group creation, invitation approval, automatic member connections, manual connection requests, group ordering, animated swipe navigation, and text-only chat.
-- Admin-created polls, member poll requests, admin approval, adaptive relative dates, manual BS selection, separate event time, deadlines, automatic outcome evaluation, and Yes/No or option-based voting with NOTA.
-- Multiple active polls per group, voter breakdowns, live-poll deletion by the creator/admin, and completed poll history.
-- A server-backed in-app notification inbox for payment, connection, group, approval, poll, result, and event reminders.
-- Full-screen incoming-poll experience with a two-hour dismiss/re-prompt window and reconnect checks.
-- Ten-day chat retention and three-month poll/vote retention, enforced in both supported databases.
-- Responsive desktop and Android-sized layouts plus an installable web-app manifest.
+## What it does
+
+- **Lend** is the one way to add something: how much, to whom, for what. It goes to one person. Turn on **Split** to choose several, evenly or with your own amounts, with or without a share for you.
+- **+** beside someone lends to that person right away. You can still choose someone else, but it never splits.
+- **Quick notes** fill "What was it for?" with one tap. Everyone keeps up to four of their own, with their account (`POST /api/profile`, `quickNotes`).
+- Everyone confirms or declines their own part. Only confirmed lends count toward a balance.
+- Giving money back is a lend in the other direction, which cancels out.
+- A lend can be taken back while someone has not answered. Answers that were already given stay in the history.
+- Home shows, from the top: the next request to answer, the way to all open requests, what you are owed and what you owe, and the people with money open between you. Settled people are one tap away.
+- **Requests** lists everything still open, grouped as incoming and outgoing. Incoming ones can be declined and outgoing ones taken back, invitations to connect included.
+- People connect by Fundship ID, and both sides have to agree.
+- Confirming asks for a fingerprint or MPIN on Android and for the MPIN on the web, at most once every five minutes while the app stays open. Declining and taking back ask for a second tap instead.
+- History is readable offline, and lends made offline are sent once the phone is connected again.
+- You stay signed in for 30 days after you last used Fundship. Each use starts them again, written down at most once a day.
+- When there is a new version, Home says so and shows what changed (`public/whats-new.json` on the web, the update manager on Android).
+- Accounts are issued by an administrator. The first sign-in replaces the issued password and sets an MPIN.
 
 ## Verification
 
@@ -51,11 +58,11 @@ npm run build
 npm run android:verify
 ```
 
-The local API smoke suite covers multiple active polls, option/NOTA voting, poll approval, payment inbox delivery, connections, chat retention, persistent winner reminders, and live-poll deletion. Android verification builds the APK, runs Android lint, and runs unit tests.
+The local API smoke suite covers onboarding, connections, lending, splits, confirming, taking back, app updates, and profiles. Android verification builds the APK, runs Android lint, and runs unit tests.
 
 ## Native Android Studio build
 
-The complete native Android Studio project is in `andriod/` (the requested directory spelling). It targets Android API 36, requires Android 7.0/API 24 or newer, and uses Java Android Views with a fixed native toolbar and ViewPager2 pages.
+The complete native Android Studio project is in `andriod/` (the requested directory spelling). It targets Android API 36, requires Android 7.0/API 24 or newer, and builds its screens from Java Android Views.
 
 ```bash
 npm run android:build
@@ -81,15 +88,11 @@ The phone must have Developer options and USB debugging enabled, and its RSA aut
 
 ## Native Android capabilities
 
-- Runtime notification permission on Android 13 and newer, plus notification-settings recovery when permission is disabled.
-- A dedicated maximum-importance poll channel with sound, vibration, heads-up display, public lock-screen content, and Yes/No/Later actions for Yes/No polls.
-- A separate high-importance payment-request channel with private lock-screen content and a direct Review action.
-- High-importance update and confirmed-event channels for the server-backed app inbox; confirmed-event reminders remain locked in the in-app inbox until their event time.
-- Full-screen poll activity over the lock screen when the device grants full-screen-intent special access; otherwise Android presents a high-priority heads-up/lock-screen notification.
-- Two-hour re-notification after dismissal or Later, with active reminder restoration after reboot/app update.
-- Android BiometricPrompt is the default for sensitive payment verification, with an explicit **Use MPIN** fallback.
-- Biometric return login stores the API session encrypted by an Android Keystore key; password login remains available as recovery.
-- Native system-bar handling, RecyclerView lists, ViewPager2 group swiping, and Android haptic feedback.
+- One notification channel, for lends that wait for you. The lock screen does not show who or how much, and tapping a notification opens that exact request.
+- Android BiometricPrompt before confirming, with an explicit **Use MPIN** fallback.
+- The API session, the last snapshot, and unsent lends are encrypted with Android Keystore keys.
+- Edge-to-edge screens, sheets that move with the keyboard, and predictive Back.
+- Releases can be offered or required through the [update manager](docs/android-update-manager.md).
 
 ## Supabase and Vercel deployment
 
@@ -119,21 +122,16 @@ It prompts for the Supabase transaction-pooler URL (hidden when `DATABASE_URL` i
 
 For repeated use in one trusted terminal session, `DATABASE_URL` may be supplied through the environment. Never paste it into source files or commit it.
 
-[`vercel.json`](vercel.json) packages the Express API from [`api/[...path].ts`](api/[...path].ts), builds the Vite client, and runs retention/poll finalization daily at midnight Nepal time. Bootstrap requests also run the same idempotent maintenance so overdue polls do not wait for the daily job.
+[`vercel.json`](vercel.json) packages the Express API from [`api/[...path].ts`](api/[...path].ts), builds the Vite client, and runs retention daily at midnight Nepal time.
 
 The GitHub workflow in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) type-checks, smoke-tests, and builds every push and pull request. Connecting the repository through Vercel's Git integration gives production deployments after that validation path is established.
 
 Passwords and MPINs retain compatibility with existing local SHA-256 demo records, then are upgraded to bcrypt on successful password login or MPIN change. The Supabase tables have RLS enabled with no public Data API policies; the trusted Vercel API is the only intended data path.
 
-The server vendors the MIT-licensed UMD runtime from
-`@sbmdkl/nepali-date-converter` 2.0.5 because that package's ESM export metadata
-is incompatible with strict Node serverless loading. The browser build continues
-to consume the package normally through Vite.
+The group, poll, and chat tables from earlier versions still exist in Supabase and
+are no longer read. Maintenance keeps removing their expired rows. Drop them only
+after taking a backup.
 
 Profile images are still stored as text fields for compatibility. Moving them into private Supabase Storage remains later production hardening.
 
-The deployed REST API supports shared accounts, connections, payments, polls, and chat between phones. Visible clients refresh hosted chat automatically. Server-originated Android delivery for new polls and incoming payment requests uses Firebase Cloud Messaging without a permanently running foreground service. Complete the project-specific Firebase setup in [`docs/android-background-notifications.md`](docs/android-background-notifications.md); until those credentials are configured, the foreground reconciliation path remains available when the app opens or reconnects.
-
-## Poll reminder behavior
-
-Dismissed open polls re-prompt after **2 hours**. Voting is either **Yes/No** or creator-defined options; option polls always include **NOTA**.
+Android delivery of new requests uses Firebase Cloud Messaging without a permanently running foreground service. Complete the project-specific Firebase setup in [`docs/android-background-notifications.md`](docs/android-background-notifications.md); until those credentials are configured, requests appear when the app opens or reconnects.

@@ -2,20 +2,27 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#173b35" />
-    <meta name="description" content="FUNDSHIP — plan together, poll groups, and settle shared money." />
-    <meta name="application-name" content="FUNDSHIP" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="format-detection" content="telephone=no, date=no, address=no, email=no" />
+    <meta name="theme-color" content="#f7f7f5" />
+    <meta name="description" content="Fundship keeps track of who lent what to whom, and splits what you pay for with friends." />
+    <meta name="application-name" content="Fundship" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="FUNDSHIP" />
+    <meta name="apple-mobile-web-app-title" content="Fundship" />
+    <link rel="preload" href="/fonts/anek.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="icon" href="/icon.svg" />
-    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <title>FUNDSHIP</title>
+    <title>Fundship</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- What you see until the app has started. The same as its own splash. -->
+      <div class="splash" role="status" aria-label="Loading">
+        <svg class="logo" width="56" height="56" viewBox="22 14 72 82" aria-hidden="true"><path d="M27 20h55v15H44v14h30v15H44v24H27z" fill="currentColor" /><circle cx="78" cy="79" r="10" fill="#dd704a" /></svg>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

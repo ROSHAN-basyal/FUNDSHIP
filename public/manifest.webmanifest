@@ -1,24 +1,25 @@
 {
   "id": "/",
-  "name": "FUNDSHIP — Plans & Payments",
-  "short_name": "FUNDSHIP",
-  "description": "Plan together, poll groups, and settle shared money.",
+  "name": "Fundship",
+  "short_name": "Fundship",
+  "description": "Keep track of who lent what to whom, and split what you pay for with friends.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
-  "background_color": "#f7f5ee",
-  "theme_color": "#173b35",
+  "display_override": ["standalone", "minimal-ui"],
+  "background_color": "#f7f7f5",
+  "theme_color": "#f7f7f5",
   "lang": "en",
+  "dir": "ltr",
   "orientation": "any",
   "categories": ["finance", "social", "productivity"],
   "icons": [
     { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
     { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ],
   "shortcuts": [
-    { "name": "Payments", "short_name": "Payments", "url": "/?page=home", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+    { "name": "Lend", "short_name": "Lend", "url": "/#/?lend", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }

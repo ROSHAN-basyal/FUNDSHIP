@@ -10,7 +10,6 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.database.Cursor;
-import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -18,10 +17,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.provider.Settings;
-import android.view.Gravity;
-import android.view.View;
 import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
@@ -170,47 +166,17 @@ final class AppUpdateManager {
         if (!foreground || policy == null || updateSheet != null) return;
         if (!policy.mandatory && preferences.getInt(DISMISSED_VERSION, 0) >= policy.versionCode) return;
 
-        LinearLayout content = new LinearLayout(activity);
-        content.setOrientation(LinearLayout.VERTICAL);
-        TextView version = NativeUi.text(activity, "VERSION " + policy.versionName.toUpperCase(Locale.ROOT), 10, NativeUi.GREEN, true);
-        version.setGravity(Gravity.CENTER);
-        version.setLetterSpacing(.1f);
-        version.setBackground(NativeUi.shape(activity, NativeUi.GREEN_SOFT, 15));
-        content.addView(version, new LinearLayout.LayoutParams(-1, NativeUi.dp(activity, 36)));
-
-        TextView message = NativeUi.text(activity, policy.message, 14, NativeUi.INK, false);
-        message.setLineSpacing(0, 1.15f);
-        content.addView(message, NativeUi.margins(activity, new LinearLayout.LayoutParams(-1, -2), 2, 18, 2, 0));
-
-        if (!policy.releaseNotes.isEmpty()) {
-            TextView label = NativeUi.text(activity, "WHAT'S NEW", 9, NativeUi.MUTED, true);
-            label.setLetterSpacing(.12f);
-            content.addView(label, NativeUi.margins(activity, new LinearLayout.LayoutParams(-1, NativeUi.dp(activity, 24)), 2, 18, 2, 0));
-            TextView notes = NativeUi.text(activity, policy.releaseNotes, 13, NativeUi.INK, false);
-            notes.setPadding(NativeUi.dp(activity, 13), NativeUi.dp(activity, 11), NativeUi.dp(activity, 13), NativeUi.dp(activity, 11));
-            notes.setLineSpacing(0, 1.12f);
-            notes.setBackground(NativeUi.outlined(activity, Color.WHITE, NativeUi.LINE, 13));
-            content.addView(notes, new LinearLayout.LayoutParams(-1, -2));
-        }
-
-        if (policy.mandatory) {
-            TextView required = NativeUi.text(activity, "This update is required to continue using FUNDSHIP.", 12, NativeUi.ORANGE, true);
-            required.setPadding(NativeUi.dp(activity, 12), NativeUi.dp(activity, 10), NativeUi.dp(activity, 12), NativeUi.dp(activity, 10));
-            required.setBackground(NativeUi.shape(activity, Color.rgb(252, 237, 229), 12));
-            content.addView(required, NativeUi.margins(activity, new LinearLayout.LayoutParams(-1, -2), 0, 16, 0, 0));
-        }
-
         AppUpdatePolicy shown = policy;
-        updateSheet = FundshipSheet.show(
-                activity,
-                shown.mandatory ? "REQUIRED UPDATE" : "UPDATE AVAILABLE",
-                shown.title,
-                "A verified FUNDSHIP package will be downloaded, then Android will ask you to approve installation.",
-                content,
-                "Update now",
-                76,
-                ignored -> beginUpdate()
-        );
+        LinearLayout content = NativeUi.column(activity);
+        content.addView(NativeUi.text(activity, shown.message, 18, NativeUi.INK, NativeUi.REGULAR));
+        if (!shown.releaseNotes.isEmpty()) {
+            content.addView(NativeUi.text(activity, shown.releaseNotes, 17, NativeUi.SOFT, NativeUi.REGULAR), NativeUi.below(activity, -1, -2, 14));
+        }
+        String details = "Version " + shown.versionName + ". The download is checked first, then Android asks you to install it."
+                + (shown.mandatory ? " You need this version to keep using Fundship." : "");
+        content.addView(NativeUi.meta(activity, details), NativeUi.below(activity, -1, -2, 18));
+
+        updateSheet = FundshipSheet.show(activity, shown.title, content, "Update now", null, ignored -> beginUpdate());
         updateSheet.setCancelable(!shown.mandatory);
         updateSheet.setOnDismiss(() -> {
             if (updateSheet == null) return;
@@ -236,8 +202,8 @@ final class AppUpdateManager {
         try {
             String fileName = "FUNDSHIP-" + policy.versionName.replaceAll("[^A-Za-z0-9._-]", "-") + ".apk";
             DownloadManager.Request request = new DownloadManager.Request(Uri.parse(policy.apkUrl))
-                    .setTitle("FUNDSHIP " + policy.versionName)
-                    .setDescription("Downloading verified app update")
+                    .setTitle("Fundship " + policy.versionName)
+                    .setDescription("App update")
                     .setMimeType(MIME_APK)
                     .setAllowedOverMetered(true)
                     .setAllowedOverRoaming(true)
@@ -247,9 +213,9 @@ final class AppUpdateManager {
             preferences.edit().putLong(DOWNLOAD_ID, id).putInt(DOWNLOAD_VERSION, policy.versionCode).apply();
             installerPromptAttempted = false;
             if (updateSheet != null) updateSheet.setBusy(true, "Downloading…", "Update now");
-            activity.toast("Update download started");
+            activity.toast("Downloading the update…");
         } catch (Exception ignored) {
-            activity.toast("Could not start the update download. Opening the download page instead.");
+            activity.toast("Couldn’t start the download. Opening it in your browser instead.");
             openBrowserFallback();
         }
     }
@@ -266,12 +232,12 @@ final class AppUpdateManager {
                 verifyDownloadedApk(id);
             } else if (status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_PAUSED) {
                 if (updateSheet != null) updateSheet.setBusy(true, "Downloading…", "Update now");
-                if (userRequested) activity.toast("The update is still downloading");
+                if (userRequested) activity.toast("Still downloading the update.");
             } else if (status == DownloadManager.STATUS_FAILED) {
                 int reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
                 clearDownloadTracking(id);
                 if (updateSheet != null) updateSheet.setBusy(false, "Downloading…", "Try download again");
-                activity.toast("Update download failed (" + reason + "). Please retry.");
+                activity.toast("The download didn’t finish (" + reason + "). Try again.");
             }
         } catch (Exception ignored) {
             if (userRequested) openBrowserFallback();
@@ -289,7 +255,7 @@ final class AppUpdateManager {
             try {
                 result = copyAndVerify(id, target);
             } catch (Exception failure) {
-                error = failure.getMessage() == null ? "The downloaded update could not be verified." : failure.getMessage();
+                error = failure.getMessage() == null ? "The downloaded update couldn’t be checked." : failure.getMessage();
             }
             File verified = result;
             String failureMessage = error;
@@ -344,14 +310,14 @@ final class AppUpdateManager {
         PackageInfo archive = manager.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
         PackageInfo installed = manager.getPackageInfo(activity.getPackageName(), flags);
         if (archive == null || !activity.getPackageName().equals(archive.packageName)) {
-            throw new Exception("The downloaded file is not a FUNDSHIP package.");
+            throw new Exception("The downloaded file isn’t Fundship.");
         }
         long archiveVersion = Build.VERSION.SDK_INT >= 28 ? archive.getLongVersionCode() : archive.versionCode;
         if (archiveVersion != expectedVersionCode || archiveVersion <= BuildConfig.VERSION_CODE) {
             throw new Exception("The downloaded package has the wrong version.");
         }
         if (!Arrays.equals(signatures(archive), signatures(installed))) {
-            throw new Exception("The update signature does not match this FUNDSHIP installation.");
+            throw new Exception("The update signature doesn’t match the app on this phone.");
         }
     }
 
@@ -375,7 +341,7 @@ final class AppUpdateManager {
                         Uri.parse("package:" + activity.getPackageName())
                 );
                 activity.startActivity(settings);
-                activity.toast("Allow FUNDSHIP to install this verified update, then return");
+                activity.toast("Allow Fundship to install the update, then come back.");
                 return;
             } catch (Exception ignored) {
                 waitingForInstallPermission = false;
@@ -417,7 +383,7 @@ final class AppUpdateManager {
                 installerPromptAttempted = true;
                 activity.startActivity(view);
             } catch (Exception ignored) {
-                activity.toast("Android could not open the installer. Opening the download link instead.");
+                activity.toast("Couldn’t open the installer. Opening the download in your browser instead.");
                 openBrowserFallback();
             }
         }
@@ -428,7 +394,7 @@ final class AppUpdateManager {
         try {
             activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(policy.apkUrl)));
         } catch (Exception ignored) {
-            activity.toast("No browser is available to download the update.");
+            activity.toast("There’s no browser to download the update with.");
         }
     }
 

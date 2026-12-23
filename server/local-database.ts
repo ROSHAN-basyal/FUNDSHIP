@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import type { AppDatabase } from './database.js';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
-const isoAfter = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
 const isoBefore = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
 
 const sqliteSchema = `
@@ -10,40 +9,11 @@ const sqliteSchema = `
     id TEXT PRIMARY KEY, credential_id TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
     phone TEXT, password_hash TEXT NOT NULL, mpin_hash TEXT,
     must_change_password INTEGER DEFAULT 1, avatar_color TEXT NOT NULL,
-    profile_photo TEXT
+    profile_photo TEXT, quick_notes TEXT
   );
   CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL,
     expires_at TEXT
-  );
-  CREATE TABLE IF NOT EXISTS groups (
-    id TEXT PRIMARY KEY, name TEXT NOT NULL, emoji TEXT NOT NULL, accent TEXT NOT NULL,
-    members_can_invite INTEGER NOT NULL DEFAULT 0
-  );
-  CREATE TABLE IF NOT EXISTS group_members (
-    group_id TEXT NOT NULL REFERENCES groups(id), user_id TEXT NOT NULL REFERENCES users(id),
-    role TEXT NOT NULL DEFAULT 'member', position INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (group_id, user_id)
-  );
-  CREATE TABLE IF NOT EXISTS group_invites (
-    id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES groups(id), inviter_id TEXT NOT NULL REFERENCES users(id),
-    invitee_id TEXT NOT NULL REFERENCES users(id), status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS polls (
-    id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES groups(id), creator_id TEXT NOT NULL REFERENCES users(id),
-    title TEXT NOT NULL, event_at TEXT NOT NULL, bs_date TEXT NOT NULL, min_yes INTEGER NOT NULL,
-    deadline_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', approval_status TEXT NOT NULL DEFAULT 'approved',
-    created_at TEXT NOT NULL, poll_type TEXT NOT NULL DEFAULT 'yes_no', options_json TEXT,
-    winning_option TEXT, result_notified_at TEXT
-  );
-  CREATE TABLE IF NOT EXISTS votes (
-    poll_id TEXT NOT NULL REFERENCES polls(id), user_id TEXT NOT NULL REFERENCES users(id),
-    choice TEXT NOT NULL, reply TEXT, created_at TEXT NOT NULL,
-    PRIMARY KEY (poll_id, user_id)
-  );
-  CREATE TABLE IF NOT EXISTS messages (
-    id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES groups(id), user_id TEXT NOT NULL REFERENCES users(id),
-    body TEXT NOT NULL, created_at TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS payment_requests (
     id TEXT PRIMARY KEY, initiator_id TEXT NOT NULL REFERENCES users(id), payer_id TEXT NOT NULL REFERENCES users(id),
@@ -106,15 +76,6 @@ const sqliteSchema = `
     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     revision INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL
   );
-  CREATE INDEX IF NOT EXISTS group_members_group_role_idx
-    ON group_members(group_id, role, user_id);
-  CREATE INDEX IF NOT EXISTS group_invites_group_status_created_idx
-    ON group_invites(group_id, status, created_at DESC);
-  CREATE INDEX IF NOT EXISTS polls_group_status_created_idx
-    ON polls(group_id, status, created_at DESC);
-  CREATE INDEX IF NOT EXISTS votes_user_poll_idx ON votes(user_id, poll_id);
-  CREATE INDEX IF NOT EXISTS messages_group_cursor_idx
-    ON messages(group_id, created_at, id);
   CREATE INDEX IF NOT EXISTS connections_user_a_status_idx
     ON connections(user_a, status, user_b);
   CREATE INDEX IF NOT EXISTS connections_user_b_status_idx
@@ -149,17 +110,13 @@ export async function initializeLocalDatabase(db: AppDatabase) {
 
   await db.exec(sqliteSchema);
   await dropColumnIfExists(db, 'users', 'esewa_qr');
-  await ensureColumn(db, 'groups', 'members_can_invite', 'INTEGER NOT NULL DEFAULT 0');
-  await ensureColumn(db, 'polls', 'poll_type', "TEXT NOT NULL DEFAULT 'yes_no'");
-  await ensureColumn(db, 'polls', 'options_json', 'TEXT');
-  await ensureColumn(db, 'polls', 'winning_option', 'TEXT');
-  await ensureColumn(db, 'polls', 'result_notified_at', 'TEXT');
+  await ensureColumn(db, 'users', 'quick_notes', 'TEXT');
   await ensureColumn(db, 'payment_requests', 'split_mode', 'TEXT');
   await ensureColumn(db, 'payment_requests', 'split_breakdown_json', 'TEXT');
   await ensureColumn(db, 'payment_requests', 'payer_seen_at', 'TEXT');
   await ensureColumn(db, 'payment_requests', 'discarded_at', 'TEXT');
   await ensureColumn(db, 'sessions', 'expires_at', 'TEXT');
-  const includeDemoGroups = process.env.SAJILO_SEED_DEMO_GROUPS === 'true';
+  const demoData = process.env.SAJILO_SEED_DEMO === 'true';
 
   const userCount = await db.get<{ count: number }>('SELECT COUNT(*) count FROM users');
   if (Number(userCount?.count || 0) > 0) return;
@@ -168,7 +125,7 @@ export async function initializeLocalDatabase(db: AppDatabase) {
     const addUser = `INSERT INTO users
       (id, credential_id, name, phone, password_hash, mpin_hash, must_change_password, avatar_color)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
-    const users = includeDemoGroups
+    const users = demoData
       ? [
           ['u1', 'RB-001', 'Roshan Basyal', '9800000001', hash('12345678'), hash('2580'), 0, '#e7864a'],
           ['u2', 'NP-002', 'Nawaraj Poudel', '9800000002', hash('123456789'), hash('1470'), 0, '#687fbc'],
@@ -199,54 +156,45 @@ export async function initializeLocalDatabase(db: AppDatabase) {
       );
     }
 
-    if (!includeDemoGroups) return;
+    if (!demoData) return;
 
-    const addGroup = 'INSERT INTO groups (id, name, emoji, accent) VALUES (?, ?, ?, ?)';
-    await tx.run(addGroup, ['g1', 'Weekend Crew', '⛰️', '#dc704b']);
-    await tx.run(addGroup, ['g2', 'Office Lunch', '🥟', '#568a78']);
-    await tx.run(addGroup, ['g3', 'Cycling Circle', '🚲', '#5d77a6']);
-
-    const addMember = 'INSERT INTO group_members (group_id, user_id, role, position) VALUES (?, ?, ?, ?)';
-    for (const member of [
-      ['g1', 'u1', 'admin', 0], ['g1', 'u2', 'member', 0], ['g1', 'u3', 'member', 0],
-      ['g1', 'u4', 'member', 0], ['g1', 'u5', 'member', 0], ['g2', 'u1', 'member', 1],
-      ['g2', 'u2', 'admin', 1], ['g2', 'u3', 'member', 1], ['g2', 'u4', 'member', 1],
-      ['g3', 'u5', 'admin', 0],
+    const addConnection = `INSERT INTO connections
+      (user_a,user_b,requester_id,status,created_at,responded_at) VALUES (?,?,?,?,?,?)`;
+    for (const [userA, userB] of [
+      ['u1', 'u2'], ['u1', 'u3'], ['u1', 'u4'], ['u2', 'u3'], ['u2', 'u4'],
     ]) {
-      await tx.run(addMember, member);
+      await tx.run(addConnection, [userA, userB, userA, 'accepted', isoBefore(900), isoBefore(890)]);
     }
-
-    await tx.run(
-      'INSERT INTO group_invites (id,group_id,inviter_id,invitee_id,status,created_at) VALUES (?,?,?,?,?,?)',
-      ['invite1', 'g3', 'u5', 'u1', 'pending', isoBefore(30)],
-    );
-    await tx.run(
-      `INSERT INTO polls
-        (id, group_id, creator_id, title, event_at, bs_date, min_yes, deadline_at, status, approval_status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ['poll1', 'g1', 'u1', 'Hike to Shivapuri?', isoAfter(93), '९ साउन २०८३', 4, isoAfter(69), 'open', 'approved', isoBefore(3)],
-    );
-
-    const addVote = 'INSERT INTO votes (poll_id, user_id, choice, reply, created_at) VALUES (?, ?, ?, ?, ?)';
-    await tx.run(addVote, ['poll1', 'u1', 'yes', null, isoBefore(3)]);
-    await tx.run(addVote, ['poll1', 'u2', 'yes', null, isoBefore(2)]);
-    await tx.run(addVote, ['poll1', 'u3', 'yes', null, isoBefore(1)]);
-
-    const addMessage = 'INSERT INTO messages (id, group_id, user_id, body, created_at) VALUES (?, ?, ?, ?, ?)';
-    await tx.run(addMessage, ['m1', 'g1', 'u2', 'Shivapuri sounds perfect! Early start?', isoBefore(4)]);
-    await tx.run(addMessage, ['m2', 'g1', 'u1', 'Yes, meet at Budhanilkantha gate at 7?', isoBefore(3.5)]);
-    await tx.run(addMessage, ['m3', 'g1', 'u3', 'I’ll bring some snacks 🙌', isoBefore(2)]);
-    await tx.run(addMessage, ['m4', 'g2', 'u4', 'Momo or thakali for Friday?', isoBefore(21)]);
-    await tx.run(addMessage, ['m5', 'g2', 'u2', 'I vote thakali this week!', isoBefore(18)]);
+    await tx.run(addConnection, ['u1', 'u5', 'u5', 'pending', isoBefore(3), null]);
 
     const addPayment = `INSERT INTO payment_requests
-      (id, initiator_id, payer_id, payee_id, amount, purpose, note, kind, split_id, split_count, total_amount, status, created_at, verified_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
-    await tx.run(addPayment, ['p1', 'u1', 'u2', 'u1', 1850, 'Dinner at Thamel', 'Your share', 'lend', null, null, null, 'verified', isoBefore(240), isoBefore(220)]);
-    await tx.run(addPayment, ['p2', 'u3', 'u1', 'u3', 640, 'Cab to airport', null, 'lend', null, null, null, 'verified', isoBefore(120), isoBefore(110)]);
-    await tx.run(addPayment, ['p3', 'u1', 'u4', 'u1', 420, 'Coffee & snacks', null, 'lend', null, null, null, 'pending', isoBefore(6), null]);
-    await tx.run(addPayment, ['p4', 'u2', 'u1', 'u2', 900, 'Futsal booking', 'Tuesday game', 'split', 's1', 5, 4500, 'pending', isoBefore(2), null]);
-    await tx.run(addPayment, ['p5', 'u1', 'u5', 'u1', 750, 'Movie tickets', null, 'lend', null, null, null, 'pending', isoBefore(28), null]);
-    await tx.run(addPayment, ['p6', 'u1', 'u3', 'u1', 510, 'Lunch', 'Dal bhat', 'lend', null, null, null, 'verified', isoBefore(480), isoBefore(470)]);
+      (id, initiator_id, payer_id, payee_id, amount, purpose, kind,
+       split_id, split_count, total_amount, split_mode, split_breakdown_json,
+       status, created_at, verified_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
+    const lend = (id: string, from: string, to: string, amount: number, purpose: string, createdHours: number, verifiedHours?: number) =>
+      tx.run(addPayment, [
+        id, from, to, from, amount, purpose, 'lend', null, null, null, null, null,
+        verifiedHours === undefined ? 'pending' : 'verified',
+        isoBefore(createdHours),
+        verifiedHours === undefined ? null : isoBefore(verifiedHours),
+      ]);
+    await lend('p6', 'u1', 'u3', 510, 'Lunch', 480, 470);
+    await lend('p1', 'u1', 'u2', 1850, 'Dinner at Thamel', 240, 220);
+    await lend('p2', 'u3', 'u1', 640, 'Cab to airport', 120, 110);
+    await lend('p3', 'u1', 'u4', 420, 'Coffee & snacks', 6);
+
+    const futsal = JSON.stringify([
+      { userId: 'u2', name: 'Nawaraj Poudel', amount: 900, initiator: true },
+      { userId: 'u1', name: 'Roshan Basyal', amount: 900, initiator: false },
+      { userId: 'u3', name: 'Sujata Aryal', amount: 900, initiator: false },
+      { userId: 'u4', name: 'Kiran Shrestha', amount: 900, initiator: false },
+    ]);
+    for (const [id, payer] of [['p4', 'u1'], ['p7', 'u3'], ['p8', 'u4']]) {
+      await tx.run(addPayment, [
+        id, 'u2', payer, 'u2', 900, 'Futsal booking', 'split', 's1', 4, 3600, 'equal', futsal,
+        'pending', isoBefore(2), null,
+      ]);
+    }
   });
 }

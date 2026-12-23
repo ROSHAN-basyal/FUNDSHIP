@@ -1,132 +1,300 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, GripVertical, Home, LogOut, Plus, Settings2, UsersRound, WalletCards } from 'lucide-react';
-import { LoginScreen } from './components/LoginScreen';
-import { HomePage } from './components/HomePage';
-import { GroupPage, PollAlert } from './components/GroupPage';
-import { ProfileModal } from './components/ProfileModal';
-import { GroupModal } from './components/GroupModal';
-import { NotificationCenter } from './components/NotificationCenter';
-import { RequiredPasswordChange } from './components/RequiredPasswordChange';
-import { RequiredMpinSetup } from './components/RequiredMpinSetup';
-import { Avatar } from './components/Avatar';
-import { ApiError, applyPollVote, cachedBootstrap, getBootstrap, getSync, mutate, rememberBootstrap, request, session } from './lib/api';
-import { isNativeAndroid, onNativeAppResume, PollNotifications, prepareNativeNotifications, requestNativeNotificationPermission, showNativePayment, showNativePoll } from './lib/native';
-import { syncQueuedPayments } from './lib/offlineQueue';
-import { consumeBackgroundSyncCount, setActiveOfflineUser } from './lib/offlineQueue';
-import { playPollSound } from './lib/pwa';
-import { PwaInstallPrompt } from './components/PwaInstallPrompt';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Home } from './components/Home';
+import { InstallSteps } from './components/Install';
+import { NewsSheet } from './components/News';
+import { LendSheet } from './components/LendSheet';
+import { Logo } from './components/Logo';
+import { MpinSheet, PasswordSheet, SentSheet, UnlockSheet } from './components/OtherSheets';
+import { PersonPage } from './components/Person';
+import { RequestsPage } from './components/RequestsPage';
+import { Sheet, usePresence } from './components/Sheet';
+import { FirstMpin, FirstPassword, SignIn } from './components/SignIn';
+import { YouPage } from './components/You';
 import { DownloadPage } from './components/DownloadPage';
+import { ApiError, cachedBootstrap, getBootstrap, getSync, mutate, rememberBootstrap, request, session, unlock } from './lib/api';
+import { AppProvider, useQueue, type Action, type AppContext, type Tone } from './lib/app';
+import { sentAndWaiting, type Sent } from './lib/ledger';
+import { useNews, type News } from './lib/news';
+import { consumeBackgroundSyncCount, setActiveOfflineUser, syncQueuedPayments } from './lib/offlineQueue';
+import { disableNotifications } from './lib/pwa';
+import { parseRoute, useRoute } from './lib/route';
 import type { Bootstrap } from './types';
 
-function useKeyboardAwareFocus(){
-  useEffect(()=>{
-    let timer=0;
-    const reveal=()=>{
-      if(!matchMedia('(max-width: 900px)').matches)return;
-      const field=document.activeElement;
-      if(!(field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement))return;
-      field.scrollIntoView({block:'center',inline:'nearest',behavior:'smooth'});
-    };
-    const schedule=()=>{window.clearTimeout(timer);timer=window.setTimeout(reveal,180)};
-    document.addEventListener('focusin',schedule);
-    window.visualViewport?.addEventListener('resize',schedule);
-    return()=>{window.clearTimeout(timer);document.removeEventListener('focusin',schedule);window.visualViewport?.removeEventListener('resize',schedule)};
-  },[]);
+const SYNC_MS = 6000;
+
+type Toast = { id: number; message: string; tone: Tone };
+
+function useToast() {
+  const [toast, setToast] = useState<Toast>();
+  const notify = useCallback((message: string, tone: Tone = 'ok') => {
+    setToast({ id: Date.now() + Math.random(), message, tone });
+  }, []);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(undefined), toast.tone === 'error' ? 6000 : 3600);
+    return () => clearTimeout(timer);
+  }, [toast]);
+  return { toast, notify };
 }
 
-function AppShell({data,onData}:{data:Bootstrap;onData:(d:Bootstrap)=>void}){
-  const [page,setPage]=useState(()=>new URLSearchParams(location.search).get('page')||'home');const[profileOpen,setProfileOpen]=useState(false);const[groupOpen,setGroupOpen]=useState(false);const[notificationOpen,setNotificationOpen]=useState(false);const[incomingAlert,setIncomingAlert]=useState<{group:Bootstrap['groups'][number];poll:Bootstrap['groups'][number]['polls'][number]}|null>(null);const[toast,setToast]=useState('');
-  const [slideDirection,setSlideDirection]=useState<'left'|'right'>('left');
-  const [nativeStatus,setNativeStatus]=useState<{notificationsGranted:boolean;notificationsEnabled:boolean;fullScreenIntentGranted:boolean}|null>(null);
-  const [online,setOnline]=useState(navigator.onLine);
-  const [groupOrder,setGroupOrder]=useState<string[]>(()=>{try{return JSON.parse(localStorage.getItem('sajilo_group_order')||'[]')}catch{return[]}});
-  const dragId=useRef<string|null>(null);const touchX=useRef(0);
-  const delivering=useRef(new Set<string>());
-  const syncing=useRef(false);
-  const groups=useMemo(()=>[...data.groups].sort((a,b)=>{const ai=groupOrder.indexOf(a.id),bi=groupOrder.indexOf(b.id);if(ai<0&&bi<0)return 0;if(ai<0)return 1;if(bi<0)return-1;return ai-bi}),[data.groups,groupOrder]);
-  const pages=['home',...groups.map(g=>g.id)];
-  const currentGroup=groups.find(g=>g.id===page);
-  useEffect(()=>{void setActiveOfflineUser(data.user.id);const receive=(event:MessageEvent)=>{if(event.data?.type==='FUNDSHIP_SYNCED')notify(`${Number(event.data.count)||1} offline request${Number(event.data.count)===1?'':'s'} sent`)};navigator.serviceWorker?.addEventListener('message',receive);void consumeBackgroundSyncCount().then(count=>{if(count)notify(`${count} offline request${count===1?'':'s'} sent`)});return()=>navigator.serviceWorker?.removeEventListener('message',receive)},[data.user.id]);
-  useEffect(()=>{
-    const sync=async()=>{
-      if(!navigator.onLine||document.visibilityState!=='visible'||syncing.current)return;
-      syncing.current=true;
-      try{
-        const queued=await syncQueuedPayments(data.user.id);
-        if(queued.data)onData(queued.data);
-        if(queued.synced)notify(`${queued.synced} offline request${queued.synced===1?'':'s'} sent`);
-        const result=await getSync((queued.data||data).revision||0);
-        if(result.changed)onData(rememberBootstrap(result.snapshot));
-      }catch(error){
-        if(error instanceof ApiError&&error.status===401){
-          await setActiveOfflineUser(null);
-          session.clear();
-          window.location.reload();
-        }
-      }finally{syncing.current=false}
+async function endSession(offline = false) {
+  await setActiveOfflineUser(null).catch(() => undefined);
+  unlock.clear();
+  session.clear(offline);
+  history.replaceState(null, '', '/');
+  location.reload();
+}
+
+function Shell({ data, onData }: { data: Bootstrap; onData(next: Bootstrap): void }) {
+  const { route, go, back, replace } = useRoute();
+  const { toast, notify } = useToast();
+  const [online, setOnline] = useState(navigator.onLine);
+  const queue = useQueue(data.user.id);
+  const latest = useRef(data);
+  latest.current = data;
+  const afterUnlock = useRef<Action>(undefined);
+  const userId = data.user.id;
+
+  const announceSynced = useCallback((count: number) => {
+    if (count > 0) notify(count === 1 ? 'Back online. Your saved lend was sent.' : `Back online. ${count} saved lends were sent.`);
+  }, [notify]);
+
+  useEffect(() => {
+    void setActiveOfflineUser(userId).catch(() => undefined);
+    void consumeBackgroundSyncCount().then(announceSynced).catch(() => undefined);
+    const receive = (event: MessageEvent) => {
+      if (event.data?.type === 'FUNDSHIP_SYNCED') announceSynced(Number(event.data.count) || 1);
+      if (event.data?.type === 'FUNDSHIP_OPEN') go(parseRoute(String(event.data.hash || '')));
     };
-    const connected=()=>{setOnline(true);void sync()};
-    const disconnected=()=>{setOnline(false);if(page!=='home')setPage('home')};
-    window.addEventListener('online',connected);
-    window.addEventListener('offline',disconnected);
-    const timer=window.setInterval(()=>void sync(),6000);
-    const visible=()=>{if(document.visibilityState==='visible')void sync()};
-    document.addEventListener('visibilitychange',visible);
-    if(navigator.onLine)void sync();
-    return()=>{
+    navigator.serviceWorker?.addEventListener('message', receive);
+    return () => navigator.serviceWorker?.removeEventListener('message', receive);
+  }, [announceSynced, go, userId]);
+
+  useEffect(() => {
+    let running = false;
+    const sync = async () => {
+      if (!navigator.onLine || document.visibilityState !== 'visible' || running) return;
+      running = true;
+      try {
+        const queued = await syncQueuedPayments(userId);
+        if (queued.data) onData(queued.data);
+        announceSynced(queued.synced);
+        const result = await getSync(Math.max(latest.current.revision || 0, queued.data?.revision || 0));
+        if (result.changed) onData(result.snapshot);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) await endSession();
+      } finally {
+        running = false;
+      }
+    };
+    const connected = () => { setOnline(true); void sync(); };
+    const disconnected = () => setOnline(false);
+    const visible = () => void sync();
+    window.addEventListener('online', connected);
+    window.addEventListener('offline', disconnected);
+    document.addEventListener('visibilitychange', visible);
+    const timer = window.setInterval(() => void sync(), SYNC_MS);
+    void sync();
+    return () => {
       clearInterval(timer);
-      window.removeEventListener('online',connected);
-      window.removeEventListener('offline',disconnected);
-      document.removeEventListener('visibilitychange',visible);
+      window.removeEventListener('online', connected);
+      window.removeEventListener('offline', disconnected);
+      document.removeEventListener('visibilitychange', visible);
     };
-  },[data.revision,data.user.id,onData,page]);
-  useEffect(()=>{if(!isNativeAndroid)return;let active=true;void prepareNativeNotifications().then(async status=>{if(!status||!active)return;let next=status;if(!localStorage.getItem('sajilo_notification_permission_asked')){localStorage.setItem('sajilo_notification_permission_asked','1');next=await requestNativeNotificationPermission()||status}if(active)setNativeStatus(next)});return()=>{active=false}},[]);
-  useEffect(()=>{if(!online)return;const candidates=groups.flatMap(group=>group.polls.map(poll=>({group,poll}))).filter(item=>item.poll.status==='open'&&item.poll.approvalStatus==='approved'&&!item.poll.myVote&&Number(localStorage.getItem(`sajilo_remind_${item.poll.id}`)||0)<Date.now());if(!candidates.length)return;if(isNativeAndroid){for(const candidate of candidates){const key=`sajilo_native_notified_${candidate.poll.id}`;if(Number(localStorage.getItem(key)||0)>Date.now()-30*60*1000)continue;localStorage.setItem(key,String(Date.now()));void showNativePoll(candidate.group,candidate.poll)}return}const timer=window.setTimeout(()=>{const key=`fundship_web_poll_sound_${candidates[0].poll.id}`;if(Number(localStorage.getItem(key)||0)<Date.now()-30*60*1000){localStorage.setItem(key,String(Date.now()));playPollSound()}setIncomingAlert(candidates[0])},900);return()=>clearTimeout(timer)},[data.groups,online]);
-  useEffect(()=>{if(!isNativeAndroid)return;for(const item of data.notifications.filter(notification=>!notification.nativeDelivered&&(notification.type==='poll_open'||notification.type==='payment_request'))){if(delivering.current.has(item.id))continue;delivering.current.add(item.id);void(async()=>{try{let shown=false;if(item.type==='poll_open'){const owner=groups.find(group=>group.polls.some(poll=>poll.id===item.entityId));const poll=owner?.polls.find(value=>value.id===item.entityId);shown=owner&&poll&&!poll.myVote?await showNativePoll(owner,poll):true}else{const payment=data.payments.incoming.find(value=>value.id===item.entityId);shown=payment?await showNativePayment(payment.id,payment.payeeName,payment.amount,payment.purpose):false}if(shown)await request(`/notifications/${item.id}/delivered`,{method:'POST'})}finally{delivering.current.delete(item.id)}})()}},[data.notifications,data.groups,data.payments.incoming,nativeStatus?.notificationsGranted,nativeStatus?.notificationsEnabled]);
-  useEffect(()=>{if(!isNativeAndroid)return;const consume=async()=>{const {actions}=await PollNotifications.getPendingActions();for(const action of actions){if(!action.action||!action.pollId)continue;const owner=groups.find(group=>group.polls.some(poll=>poll.id===action.pollId));if(owner)navigate(owner.id);if(action.action==='yes'||action.action==='no'){try{const result=await request<{revision:number}>(`/polls/${action.pollId}/vote`,{method:'POST',body:JSON.stringify({choice:action.action})});onData(applyPollVote(data,action.pollId,action.action,result.revision));notify(action.action==='yes'?'Yes vote sent':'No vote sent')}catch(err){notify(err instanceof Error?err.message:'Could not send a poll vote.')}finally{await PollNotifications.cancelPoll({pollId:action.pollId})}}else if(action.action==='later')localStorage.setItem(`sajilo_remind_${action.pollId}`,String(Date.now()+2*60*60*1000))}try{const result=await getSync(data.revision||0);if(result.changed)onData(rememberBootstrap(result.snapshot))}catch{/* keep the current offline view */}};void consume();return onNativeAppResume(()=>{void consume()})},[data]);
-  function notify(message:string){setToast(message);window.setTimeout(()=>setToast(''),2800)}
-  function requireOnline(action:()=>void){if(!online){notify('This feature requires an internet connection.');return}action()}
-  function navigate(next:string){if(next===page)return;if(!online&&next!=='home'){notify('Groups require an internet connection.');return}const current=pages.indexOf(page),target=pages.indexOf(next);setSlideDirection(target>=current?'left':'right');setPage(next)}
-  function movePage(direction:number){const index=pages.indexOf(page);navigate(pages[Math.max(0,Math.min(pages.length-1,index+direction))]);}
-  function drop(targetId:string){if(!dragId.current||dragId.current===targetId)return;const ids=groups.map(g=>g.id);const from=ids.indexOf(dragId.current),to=ids.indexOf(targetId);ids.splice(to,0,ids.splice(from,1)[0]);setGroupOrder(ids);localStorage.setItem('sajilo_group_order',JSON.stringify(ids));notify('Group order updated');dragId.current=null;}
-  async function logout(){try{await request('/auth/logout',{method:'POST'})}catch{/* local sign-out still proceeds */}finally{await setActiveOfflineUser(null);session.clear();window.location.reload()}}
-  return <div className="app-shell" onTouchStart={e=>touchX.current=e.changedTouches[0].clientX} onTouchEnd={e=>{const d=e.changedTouches[0].clientX-touchX.current;if(Math.abs(d)>85)movePage(d<0?1:-1)}}>
-    <header className="app-header">
-      <button className="wordmark" onClick={()=>navigate('home')}><span className="brand-mark"><span>स</span></span><span><strong>FUNDSHIP</strong><small>plans & payments</small></span></button>
-      <nav className="page-tabs" aria-label="Main pages">
-        <button className={page==='home'?'active':''} onClick={()=>navigate('home')}><Home size={16}/><span>Home</span></button>
-        {groups.map(group=><button draggable onDragStart={()=>dragId.current=group.id} onDragOver={e=>e.preventDefault()} onDrop={()=>drop(group.id)} className={page===group.id?'active':''} onClick={()=>navigate(group.id)} key={group.id}><GripVertical className="drag-grip" size={13}/><span>{group.emoji}</span><span>{group.name}</span>{group.polls.some(p=>p.status==='open'&&!p.myVote)&&<i className="tab-alert"/>}</button>)}
-        <button className="add-group-tab" onClick={()=>requireOnline(()=>setGroupOpen(true))} title="Create or join a group"><Plus size={16}/><span>Group</span>{data.groupInvites.length>0&&<i className="invite-count">{data.groupInvites.length}</i>}</button>
-      </nav>
-      <div className="header-tools"><button className="notification-btn" onClick={()=>requireOnline(()=>setNotificationOpen(true))}><Bell size={19}/>{data.notifications.some(item=>!item.read&&item.type!=='payment_request'&&!item.type.startsWith('poll_')&&item.type!=='event_due')&&<i/>}</button><button className="profile-button" onClick={()=>requireOnline(()=>setProfileOpen(true))}><Avatar name={data.user.name} color={data.user.avatarColor} size="sm"/><span><strong>{data.user.name.split(' ')[0]}</strong><small>{data.user.credentialId}</small></span><Settings2 size={15}/></button><button className="logout-btn" onClick={()=>requireOnline(()=>void logout())} title="Sign out"><LogOut size={18}/></button></div>
-    </header>
-    <main className="app-main">
-      {isNativeAndroid&&nativeStatus&&(!nativeStatus.notificationsGranted||!nativeStatus.notificationsEnabled||!nativeStatus.fullScreenIntentGranted)&&<div className="native-permission-banner"><Bell size={18}/><div><strong>{!nativeStatus.notificationsGranted||!nativeStatus.notificationsEnabled?'Turn on poll notifications':'Allow lock-screen poll alerts'}</strong><span>{!nativeStatus.notificationsGranted||!nativeStatus.notificationsEnabled?'Required to receive votes and deadline updates.':'Android requires separate special access for full-screen alerts.'}</span></div><button onClick={async()=>{if(!nativeStatus.notificationsGranted){const requested=await requestNativeNotificationPermission();if(requested?.notificationsGranted){setNativeStatus(requested);return}const next=await PollNotifications.openNotificationSettings();setNativeStatus(next)}else{const next=await PollNotifications.openFullScreenSettings();setNativeStatus(next)}}}>Enable</button></div>}
-      <div key={page} className={`page-transition slide-${slideDirection}`}>{page==='home'?<HomePage data={data} online={online} onData={onData} notify={notify}/>:currentGroup?<GroupPage data={data} group={currentGroup} userId={data.user.id} onData={onData} notify={notify}/>:null}</div>
-    </main>
-    <nav className="mobile-nav"><button className={page==='home'?'active':''} onClick={()=>navigate('home')}><WalletCards/><span>Home</span></button>{groups.slice(0,3).map(group=><button key={group.id} className={page===group.id?'active':''} onClick={()=>navigate(group.id)}><span className="mobile-emoji">{group.emoji}</span><span>{group.name.split(' ')[0]}</span></button>)}<button onClick={()=>requireOnline(()=>setGroupOpen(true))}><UsersRound/><span>Groups</span></button></nav>
-    {profileOpen&&<ProfileModal data={data} onClose={()=>setProfileOpen(false)} onData={onData} notify={notify}/>}
-    {groupOpen&&<GroupModal data={data} onClose={()=>setGroupOpen(false)} onData={onData} notify={notify}/>}
-    {notificationOpen&&<NotificationCenter data={data} onData={onData} onClose={()=>setNotificationOpen(false)} onNavigate={navigate} onGroups={()=>{setNotificationOpen(false);setGroupOpen(true)}} notify={notify}/>}
-    {incomingAlert&&<PollAlert group={incomingAlert.group} poll={incomingAlert.poll} onClose={()=>{localStorage.setItem(`sajilo_remind_${incomingAlert.poll.id}`,String(Date.now()+2*60*60*1000));setIncomingAlert(null)}} onVote={async(id,choice)=>{const result=await request<{revision:number}>(`/polls/${id}/vote`,{method:'POST',body:JSON.stringify({choice})});onData(applyPollVote(data,id,choice,result.revision));setIncomingAlert(null);notify('Vote sent to the group')}}/>}
-    <PwaInstallPrompt notify={notify}/>
-    {toast&&<div className="toast"><span>✓</span>{toast}</div>}
-  </div>;
+  }, [announceSynced, onData, userId]);
+
+  // A notification can point at a request that was answered somewhere else.
+  const missing = route.request && !data.payments.incoming.some((item) => item.id === route.request);
+  useEffect(() => {
+    if (!missing || !online) return;
+    const timer = window.setTimeout(() => {
+      replace({ page: 'home' });
+      notify('You already answered that one.');
+    }, 4000);
+    return () => clearTimeout(timer);
+  }, [missing, notify, online, replace]);
+
+  const run = useCallback(async ({ path, method, body, done }: Action) => {
+    if (!navigator.onLine) {
+      notify('You’re offline. Try again once you’re connected.', 'error');
+      return false;
+    }
+    try {
+      onData(await mutate(path, { method, body, headers: unlock.headers() }));
+      if (done) notify(done);
+      return true;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        await endSession();
+        return false;
+      }
+      notify(error instanceof Error ? error.message : 'Something went wrong. Try again.', 'error');
+      return false;
+    }
+  }, [notify, onData]);
+
+  const runUnlocked = useCallback(async (action: Action) => {
+    if (!navigator.onLine || unlock.headers()) {
+      await run(action);
+      return;
+    }
+    afterUnlock.current = action;
+    go({ ...route, sheet: 'unlock', sheetId: undefined });
+  }, [go, route, run]);
+
+  const signOut = useCallback(async () => {
+    // Whoever uses this phone next should not get your notifications.
+    await disableNotifications().catch(() => undefined);
+    // Without a connection this device still signs out, and the server hears about it later.
+    const offline = await request('/auth/logout', { method: 'POST' })
+      .then(() => false, (error) => error instanceof ApiError && error.network);
+    await endSession(offline);
+  }, []);
+
+  const app: AppContext = useMemo(() => ({
+    data, online, route, queue, go, back, replace, onData, notify, run, runUnlocked, signOut,
+  }), [data, online, route, queue, go, back, replace, onData, notify, run, runUnlocked, signOut]);
+
+  const sent = useMemo(
+    () => (route.sheet === 'sent' ? sentAndWaiting(data).find((entry) => entry.key === route.sheetId) : undefined),
+    [data, route.sheet, route.sheetId],
+  );
+  const news = useNews();
+  const openSheet = useMemo(() => {
+    if ((route.sheet === 'lend' || route.sheet === 'quick') && data.connections.length === 0) return undefined;
+    if (route.sheet === 'sent' && !sent) return undefined;
+    if (route.sheet === 'unlock' && !afterUnlock.current) return undefined;
+    if (route.sheet === 'news' && !news) return undefined;
+    return route.sheet ? { name: route.sheet, id: route.sheetId, sent, news } : undefined;
+  }, [data.connections.length, news, route.sheet, route.sheetId, sent]);
+  const { shown, leaving } = usePresence<{ name: string; id?: string; sent?: Sent; news?: News }>(openSheet);
+  // A reload or an answered request can leave a sheet in the URL with nothing to show.
+  useEffect(() => {
+    if (route.sheet && !openSheet) replace({ page: route.page, id: route.id });
+  }, [openSheet, replace, route]);
+
+  const titles: Record<string, string> = {
+    lend: 'Lend',
+    quick: 'Lend',
+    unlock: 'Enter your MPIN',
+    sent: shown?.sent?.purpose || '',
+    password: 'Change password',
+    mpin: 'Change MPIN',
+    install: 'Put it on your Home Screen',
+    news: 'What’s new',
+  };
+
+  return (
+    <AppProvider value={app}>
+      {route.page === 'person' ? <PersonPage key={route.id} id={route.id!} />
+        : route.page === 'requests' ? <RequestsPage />
+          : route.page === 'you' ? <YouPage />
+            : <Home />}
+      {shown && (
+        <Sheet key={`${shown.name}${shown.id || ''}`} title={titles[shown.name]} leaving={leaving} onClose={back}>
+          {(shown.name === 'lend' || shown.name === 'quick') && <LendSheet personId={shown.id} quick={shown.name === 'quick'} onDone={back} />}
+          {shown.name === 'unlock' && (
+            <UnlockSheet
+              onUnlocked={() => {
+                const action = afterUnlock.current;
+                back();
+                if (action) void run(action);
+              }}
+            />
+          )}
+          {shown.name === 'sent' && shown.sent && <SentSheet entry={shown.sent} onDone={back} />}
+          {shown.name === 'password' && <PasswordSheet onDone={back} />}
+          {shown.name === 'mpin' && <MpinSheet onDone={back} />}
+          {shown.name === 'install' && <InstallSteps />}
+          {shown.name === 'news' && shown.news && <NewsSheet news={shown.news} onDone={back} />}
+        </Sheet>
+      )}
+      <div className="toast-region" role={toast?.tone === 'error' ? 'alert' : 'status'}>
+        {toast && <div key={toast.id} className={`toast ${toast.tone}`}>{toast.message}</div>}
+      </div>
+    </AppProvider>
+  );
 }
 
-function FundshipApplication(){
-  useKeyboardAwareFocus();
-  const initial=useMemo(()=>session.exists()?cachedBootstrap():null,[]);const [data,setData]=useState<Bootstrap|null>(initial);const[loading,setLoading]=useState(Boolean(session.exists()&&!initial));const[error,setError]=useState('');
-  async function load(){setLoading(true);setError('');try{setData(await getBootstrap())}catch(err){const cached=cachedBootstrap();if(err instanceof ApiError&&err.status===401){session.clear();setError(err.message)}else if(cached){setData(cached);setError('You are offline. Only queued payment requests are available.')}else{setError(err instanceof Error?err.message:'Could not load your account.')}}finally{setLoading(false)}}
-  useEffect(()=>{if(!session.exists())return;if(!initial){void load();return}void getSync(initial.revision||0).then(result=>{if(result.changed)setData(rememberBootstrap(result.snapshot))}).catch(()=>{/* cached state stays usable offline */})},[]);
-  if(loading)return <div className="splash"><div className="brand-mark brand-mark-large"><span>F</span></div><strong>FUNDSHIP</strong><span className="loading-dots"><i/><i/><i/></span></div>;
-  if(!data)return <><LoginScreen onLogin={()=>load()}/>{error&&<div className="floating-error">{error}</div>}</>;
-  if(data.user.onboardingStep==='change_password'||data.user.mustChangePassword)return <RequiredPasswordChange onChanged={load}/>;
-  if(data.user.onboardingStep==='create_mpin'||data.user.hasMpin===false)return <RequiredMpinSetup onChanged={load}/>;
-  return <AppShell data={data} onData={setData}/>;
+function Fundship() {
+  const initial = useMemo(() => (session.exists() ? cachedBootstrap() : null), []);
+  const [data, setData] = useState<Bootstrap | null>(initial);
+  const [forgotten] = useState(session.mayBeForgotten);
+  const [loading, setLoading] = useState(forgotten || (session.exists() && !initial));
+  const [error, setError] = useState('');
+  // Kept in memory for the forced password change that follows a first sign-in.
+  const typedPassword = useRef('');
+
+  const accept = useCallback((next: Bootstrap) => {
+    // A slow background sync must not undo a change that was just saved.
+    setData((current) => {
+      if (current && current.user.id === next.user.id && next.revision < current.revision) return current;
+      return rememberBootstrap(next);
+    });
+  }, []);
+
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      accept(await getBootstrap());
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 401) session.clear();
+      setError(reason instanceof Error ? reason.message : 'Couldn’t load your account.');
+    } finally {
+      setLoading(false);
+    }
+  }, [accept]);
+
+  useEffect(() => {
+    if (session.exists() && !initial) void load();
+  }, [initial, load]);
+
+  useEffect(() => {
+    if (session.endedOffline()) {
+      const heard = () => { if (session.endedOffline()) session.clear(); };
+      void request('/auth/logout', { method: 'POST' })
+        .then(heard, (reason) => { if (reason instanceof ApiError && !reason.network) heard(); });
+      return;
+    }
+    if (!forgotten) return;
+    // New here, or forgotten by Safari. Nobody waits long for the answer.
+    const patience = window.setTimeout(() => setLoading(false), 2500);
+    void getBootstrap().then((next) => { if (!session.exists()) accept(next); }, () => undefined).finally(() => {
+      clearTimeout(patience);
+      setLoading(false);
+    });
+    return () => clearTimeout(patience);
+  }, [accept, forgotten]);
+
+  if (loading) return <div className="splash" role="status" aria-label="Loading"><Logo size={56} /></div>;
+  if (!data && session.exists()) {
+    return (
+      <main className="entry">
+        <Logo size={44} />
+        <h1>Couldn’t open your account</h1>
+        <p className="entry-note" role="alert">{error}</p>
+        <button type="button" className="button" onClick={() => { setLoading(true); void load(); }}>Try again</button>
+      </main>
+    );
+  }
+  if (!data) {
+    return (
+      <SignIn
+        key={error}
+        message={error}
+        onSignedIn={async (password) => {
+          typedPassword.current = password;
+          await load();
+        }}
+      />
+    );
+  }
+  if (data.user.mustChangePassword) return <FirstPassword initialPassword={typedPassword.current} onDone={load} />;
+  if (data.user.hasMpin === false) return <FirstMpin onDone={load} />;
+  return <Shell data={data} onData={accept} />;
 }
 
-export default function App(){
-  const path=location.pathname.replace(/\/+$/,'')||'/';
-  return path==='/download'?<DownloadPage/>:<FundshipApplication/>;
+export default function App() {
+  const path = location.pathname.replace(/\/+$/, '') || '/';
+  return path === '/download' ? <DownloadPage /> : <Fundship />;
 }

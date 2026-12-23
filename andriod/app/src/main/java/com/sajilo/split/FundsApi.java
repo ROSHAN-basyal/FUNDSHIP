@@ -24,11 +24,16 @@ final class FundsApi {
         }
     }
 
+    interface SessionListener { void endsAt(long time); }
+
     private static final String ROOT = BuildConfig.FUNDSHIP_API_URL;
     private final ExecutorService executor = Executors.newFixedThreadPool(4);
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile String token = "";
+    private volatile SessionListener session;
 
+    /** Told when the sign-in ends, with every answer. Called off the main thread. */
+    void onSession(SessionListener listener) { session = listener; }
     void setToken(String value) { token = value == null ? "" : value; }
     String token() { return token; }
     void clearToken() { token = ""; }
@@ -47,7 +52,7 @@ final class FundsApi {
     }
     void get(String path, Callback callback) { request(path, "GET", null, callback); }
     void post(String path, JSONObject body, Callback callback) { request(path, "POST", body, callback); }
-    void delete(String path, Callback callback) { request(path, "DELETE", null, callback); }
+    void send(String method, String path, JSONObject body, Callback callback) { request(path, method, body, callback); }
 
     private void request(String path, String method, JSONObject body, Callback callback) {
         executor.execute(() -> {
@@ -69,17 +74,19 @@ final class FundsApi {
                     }
                 }
                 int status = connection.getResponseCode();
+                long ends = connection.getHeaderFieldLong("X-Fundship-Session-Ends", 0);
+                SessionListener listener = session;
+                if (ends > 0 && status < 300 && listener != null) listener.endsAt(ends);
                 InputStream stream = status >= 200 && status < 300 ? connection.getInputStream() : connection.getErrorStream();
                 String raw = read(stream);
                 JSONObject response = raw.isEmpty() ? new JSONObject() : new JSONObject(raw);
                 if (status >= 200 && status < 300) main.post(() -> callback.success(response));
                 else {
-                    String message = response.optString("error", "Request failed (" + status + ")");
+                    String message = response.optString("error", "Something went wrong. Try again.");
                     main.post(() -> callback.error(message, status, false));
                 }
             } catch (Exception exception) {
-                String message = exception.getMessage() == null ? "Failed to reach the FUNDSHIP server." : exception.getMessage();
-                main.post(() -> callback.error(message, 0, true));
+                main.post(() -> callback.error("Couldn’t reach Fundship. Check your connection and try again.", 0, true));
             } finally { if (connection != null) connection.disconnect(); }
         });
     }

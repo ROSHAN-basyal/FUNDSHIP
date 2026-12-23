@@ -34,7 +34,6 @@
     "@capacitor/core": "^8.4.2",
     "@capacitor/haptics": "^8.0.0",
     "@capacitor/status-bar": "^8.0.0",
-    "@sbmdkl/nepali-date-converter": "^2.0.5",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.5",
     "express": "^5.1.0",

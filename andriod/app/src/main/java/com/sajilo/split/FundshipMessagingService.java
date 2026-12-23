@@ -10,36 +10,27 @@ import java.util.Map;
 public class FundshipMessagingService extends FirebaseMessagingService {
     @Override public void onCreate() {
         super.onCreate();
-        PollNotificationManager.createChannel(this);
         PaymentNotificationManager.createChannel(this);
     }
 
     @Override public void onMessageReceived(@NonNull RemoteMessage message) {
         if (!new SecureSessionStore(this).exists()) return;
         Map<String, String> data = message.getData();
-        String kind = data.get("kind");
-        if ("poll_open".equals(kind)) {
-            PollPayload payload = PollPayload.fromJson(data.get("pollPayload"));
-            if (payload != null && !PollNotificationManager.wasDelivered(this, payload.pollId)) {
-                PollNotificationManager.show(this, payload);
-            }
-            return;
-        }
-        if ("payment_request".equals(kind)) {
-            int amount;
-            try { amount = Integer.parseInt(data.getOrDefault("amount", "0")); }
-            catch (NumberFormatException ignored) { amount = 0; }
-            String requestId = data.getOrDefault("requestId", "");
-            if (!PaymentNotificationManager.wasDelivered(this, requestId)) {
-                PaymentNotificationManager.showIncoming(
-                    this,
-                    requestId,
-                    data.getOrDefault("senderName", "A connection"),
-                    amount,
-                    data.getOrDefault("purpose", "Payment request")
-                );
-            }
-        }
+        if (!"payment_request".equals(data.get("kind"))) return;
+        String requestId = data.getOrDefault("requestId", "");
+        if (PaymentNotificationManager.wasDelivered(this, requestId)) return;
+        // With the app open, the request simply appears on Home.
+        if (MainActivity.refreshIfVisible()) return;
+        long amount;
+        try { amount = Long.parseLong(data.getOrDefault("amount", "0")); }
+        catch (NumberFormatException ignored) { return; }
+        PaymentNotificationManager.showIncoming(
+            this,
+            requestId,
+            data.getOrDefault("senderName", "Someone"),
+            amount,
+            data.getOrDefault("purpose", "")
+        );
     }
 
     @Override public void onNewToken(@NonNull String token) {

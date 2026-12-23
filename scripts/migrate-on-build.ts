@@ -11,5 +11,6 @@ if (productionBuild) {
     'supabase/migrations/202607300003_connect_santosk.sql',
     'supabase/migrations/202607310001_android_background_push.sql',
     'supabase/migrations/202607310002_android_update_manager.sql',
+    'supabase/migrations/202612230001_quick_notes.sql',
   ]);
 }

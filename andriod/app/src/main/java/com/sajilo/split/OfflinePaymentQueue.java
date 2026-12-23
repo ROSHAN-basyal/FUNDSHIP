@@ -5,6 +5,8 @@ import android.app.job.JobScheduler;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
@@ -15,7 +17,9 @@ import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
 import java.util.UUID;
@@ -29,6 +33,7 @@ final class OfflinePaymentQueue {
     static final int JOB_ID = 47102;
     private static final String PREFS = "fundship_offline_payments";
     private static final String KEY_ALIAS = "fundship_offline_payments_v1";
+    private static volatile Runnable listener;
     private final Context context;
     private final SharedPreferences prefs;
 
@@ -37,13 +42,14 @@ final class OfflinePaymentQueue {
         prefs = this.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    synchronized JSONObject enqueue(
+    /** @return false when this phone could not store it */
+    synchronized boolean enqueue(
         String userId,
         String kind,
         String path,
         JSONObject payload,
         String label,
-        double amount,
+        long amount,
         String purpose
     ) {
         JSONArray items = load();
@@ -66,24 +72,51 @@ final class OfflinePaymentQueue {
             item.put("createdAt", now);
             item.put("updatedAt", now);
             items.put(item);
-            save(items);
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+            return false;
+        }
+        if (!save(items)) return false;
         schedule(context, 0);
-        return item;
+        return true;
     }
 
-    synchronized JSONArray forUser(String userId) {
-        JSONArray result = new JSONArray();
-        for (JSONObject item : NativeUi.objects(load())) {
-            if (userId.equals(item.optString("userId"))) result.put(item);
+    /** Everything that has not reached the server yet, oldest first. */
+    synchronized List<JSONObject> unsent(String userId) {
+        List<JSONObject> result = new ArrayList<>();
+        for (JSONObject item : Ledger.objects(load())) {
+            if (userId.equals(item.optString("userId")) && !"sent".equals(item.optString("status"))) result.add(item);
         }
         return result;
+    }
+
+    void retry(String id) {
+        update(id, "pending", 0, null, 0);
+        schedule(context, 0);
+    }
+
+    void remove(String id) {
+        synchronized (this) {
+            JSONArray kept = new JSONArray();
+            for (JSONObject item : Ledger.objects(load())) if (!id.equals(item.optString("id"))) kept.put(item);
+            save(kept);
+        }
+        changed();
+    }
+
+    /** Called on the main thread whenever the queue changes, while the app is open. */
+    static void setListener(Runnable value) { listener = value; }
+
+    private static void changed() {
+        new Handler(Looper.getMainLooper()).post(() -> {
+            Runnable current = listener;
+            if (current != null) current.run();
+        });
     }
 
     synchronized JSONArray sendable(String userId) {
         JSONArray result = new JSONArray();
         long now = System.currentTimeMillis();
-        for (JSONObject item : NativeUi.objects(load())) {
+        for (JSONObject item : Ledger.objects(load())) {
             if (!userId.equals(item.optString("userId"))) continue;
             String status = item.optString("status");
             if ("sent".equals(status)) continue;
@@ -95,9 +128,14 @@ final class OfflinePaymentQueue {
         return result;
     }
 
-    synchronized void update(String id, String status, int attempts, String error, long nextAttemptAt) {
+    void update(String id, String status, int attempts, String error, long nextAttemptAt) {
+        store(id, status, attempts, error, nextAttemptAt);
+        changed();
+    }
+
+    private synchronized void store(String id, String status, int attempts, String error, long nextAttemptAt) {
         JSONArray items = load();
-        for (JSONObject item : NativeUi.objects(items)) {
+        for (JSONObject item : Ledger.objects(items)) {
             if (!id.equals(item.optString("id"))) continue;
             try {
                 item.put("status", status);
@@ -108,7 +146,7 @@ final class OfflinePaymentQueue {
             } catch (Exception ignored) {}
             break;
         }
-        save(trimSent(items));
+        save(withoutSent(items));
     }
 
     synchronized void recordSynced(int count) {
@@ -137,31 +175,25 @@ final class OfflinePaymentQueue {
         }
     }
 
-    private void save(JSONArray items) {
+    private boolean save(JSONArray items) {
+        if (items.length() == 0) return prefs.edit().remove("ciphertext").remove("iv").commit();
         try {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, key());
             byte[] encrypted = cipher.doFinal(items.toString().getBytes(StandardCharsets.UTF_8));
-            prefs.edit()
+            return prefs.edit()
                 .putString("ciphertext", Base64.encodeToString(encrypted, Base64.NO_WRAP))
                 .putString("iv", Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
                 .commit();
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
-    private static JSONArray trimSent(JSONArray items) {
-        int sent = 0;
-        for (JSONObject item : NativeUi.objects(items)) if ("sent".equals(item.optString("status"))) sent += 1;
-        if (sent <= 50) return items;
+    /** A sent lend comes back with the next sync, so there is no reason to keep it here. */
+    private static JSONArray withoutSent(JSONArray items) {
         JSONArray kept = new JSONArray();
-        int remove = sent - 50;
-        for (JSONObject item : NativeUi.objects(items)) {
-            if (remove > 0 && "sent".equals(item.optString("status"))) {
-                remove -= 1;
-                continue;
-            }
-            kept.put(item);
-        }
+        for (JSONObject item : Ledger.objects(items)) if (!"sent".equals(item.optString("status"))) kept.put(item);
         return kept;
     }
 

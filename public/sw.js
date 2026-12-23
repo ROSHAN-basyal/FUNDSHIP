@@ -1,19 +1,45 @@
-const CACHE_NAME = 'fundship-shell-v1';
+const CACHE_NAME = 'fundship-shell-v3';
 const SHELL = [
-  '/',
   '/manifest.webmanifest',
   '/icon.svg',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
-  '/sounds/fundship-poll.wav',
+  '/icons/badge-96.png',
+  '/fonts/anek.woff2',
 ];
+/** How long a bad connection may hold up opening the app. */
+const PATIENCE_MS = 2500;
 const DB_NAME = 'fundship-offline-v1';
 const DB_VERSION = 1;
 const QUEUE_STORE = 'paymentQueue';
 const META_STORE = 'secureMeta';
 
+const isPage = response => response.ok && (response.headers.get('content-type') || '').includes('text/html');
+const filesOf = html => [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(match => match[1]);
+
+/** Saves a page together with the scripts and styles it names, so it always opens offline. */
+async function keepPage(response) {
+  if (!isPage(response)) return;
+  const cache = await caches.open(CACHE_NAME);
+  const before = await cache.match('/');
+  const files = filesOf(await response.clone().text());
+  await Promise.all(files.map(async file => (await cache.match(file)) || cache.add(file)));
+  // The version before this one may still be opening somewhere, so only older ones go.
+  const needed = new Set([...files, ...(before ? filesOf(await before.text()) : [])]);
+  await cache.put('/', response);
+  for (const request of await cache.keys()) {
+    const { pathname } = new URL(request.url);
+    if (pathname.startsWith('/assets/') && !needed.has(pathname)) await cache.delete(request);
+  }
+}
+
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    await cache.addAll(SHELL);
+    await keepPage(await fetch('/', { cache: 'reload' }));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', event => {
@@ -24,27 +50,33 @@ self.addEventListener('activate', event => {
   );
 });
 
+/** Fresh when the connection is good, saved when it is slow, broken or gone. */
+async function openPage(network) {
+  const saved = await caches.match('/');
+  if (!saved) return network;
+  return Promise.race([
+    network.then(response => (response.ok ? response : saved), () => saved),
+    new Promise(resolve => { setTimeout(resolve, PATIENCE_MS, saved); }),
+  ]);
+}
+
 self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then(response => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put('/', copy));
-          return response;
-        })
-        .catch(() => caches.match('/')),
-    );
+    const network = fetch(request);
+    event.waitUntil(network.then(response => keepPage(response.clone())).catch(() => undefined));
+    event.respondWith(openPage(network));
     return;
   }
+  // These never change under the same name, or are replaced together with CACHE_NAME.
+  if (!url.pathname.startsWith('/assets/') && !SHELL.includes(url.pathname)) return;
   event.respondWith(
     caches.match(request).then(cached => cached || fetch(request).then(response => {
       if (response.ok) {
         const copy = response.clone();
-        caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+        event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.put(request, copy)));
       }
       return response;
     })),
@@ -188,31 +220,25 @@ self.addEventListener('message', event => {
 self.addEventListener('push', event => {
   let payload = {};
   try { payload = event.data?.json() || {}; } catch { payload = { body: event.data?.text() || '' }; }
-  event.waitUntil(self.registration.showNotification(payload.title || 'New FUNDSHIP poll', {
-    body: payload.body || 'Open FUNDSHIP to vote.',
-    tag: payload.tag || `poll:${Date.now()}`,
+  event.waitUntil(self.registration.showNotification(payload.title || 'Someone lent you money', {
+    body: payload.body || 'Open Fundship to confirm it.',
+    tag: payload.tag || `request:${Date.now()}`,
     icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
-    data: payload.data || { kind: 'poll', url: '/' },
+    badge: '/icons/badge-96.png',
+    data: payload.data || { url: '/' },
     renotify: true,
-    requireInteraction: true,
-    silent: false,
-    vibrate: [220, 120, 220],
-    actions: [{ action: 'open', title: 'Open poll' }, { action: 'later', title: 'Later' }],
   }));
 });
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  if (event.action === 'later') return;
-  const target = event.notification.data?.url || '/';
+  const target = new URL(event.notification.data?.url || '/', self.location.origin);
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    const existing = windows.find(client => 'focus' in client);
-    if (existing) {
-      await existing.navigate(target);
-      return existing.focus();
-    }
-    return self.clients.openWindow(target);
+    const existing = windows.find(client => 'focus' in client && new URL(client.url).pathname === '/');
+    if (!existing) return self.clients.openWindow(target.href);
+    // Move inside the running app instead of reloading it.
+    existing.postMessage({ type: 'FUNDSHIP_OPEN', hash: target.hash });
+    return existing.focus();
   })());
 });

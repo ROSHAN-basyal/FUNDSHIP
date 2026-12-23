@@ -1,23 +1,21 @@
 import { request } from './api';
+import { isAndroid, isApple } from './browser';
 
 type InstallPromptEvent = Event & {
   prompt(): Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 };
 
-const INSTALL_DISMISSED_KEY = 'fundship_install_dismissed_at';
-const POLL_SOUND_KEY = 'fundship_poll_sound_enabled';
 let installPrompt: InstallPromptEvent | null = null;
 
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', event => {
     event.preventDefault();
     installPrompt = event as InstallPromptEvent;
-    window.dispatchEvent(new Event('fundship-install-available'));
+    window.dispatchEvent(new Event('fundship-install-changed'));
   });
   window.addEventListener('appinstalled', () => {
     installPrompt = null;
-    localStorage.removeItem(INSTALL_DISMISSED_KEY);
     window.dispatchEvent(new Event('fundship-install-changed'));
   });
 }
@@ -34,41 +32,21 @@ export function isStandalonePwa() {
     || Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
 }
 
-export function canOfferInstall() {
-  const dismissedAt = Number(localStorage.getItem(INSTALL_DISMISSED_KEY) || 0);
-  const dismissalExpired = Date.now() - dismissedAt > 30 * 24 * 60 * 60 * 1000;
-  return Boolean(installPrompt) && !isStandalonePwa() && (!dismissedAt || dismissalExpired);
+/** How this browser installs the app: it can ask by itself, or you do it from its menu. */
+export function installWay(): 'ask' | 'menu' | undefined {
+  if (isStandalonePwa()) return undefined;
+  if (installPrompt) return 'ask';
+  return isApple || isAndroid ? 'menu' : undefined;
 }
 
 export async function installPwa() {
-  if (!installPrompt) return false;
-  await installPrompt.prompt();
-  const choice = await installPrompt.userChoice;
-  if (choice.outcome === 'dismissed') dismissInstallPrompt();
-  if (choice.outcome === 'accepted') installPrompt = null;
-  return choice.outcome === 'accepted';
-}
-
-export function dismissInstallPrompt() {
-  localStorage.setItem(INSTALL_DISMISSED_KEY, String(Date.now()));
+  if (!installPrompt) return;
+  const asking = installPrompt;
+  // The browser lets every question be asked only once.
+  installPrompt = null;
+  await asking.prompt();
+  await asking.userChoice;
   window.dispatchEvent(new Event('fundship-install-changed'));
-}
-
-export function pollSoundEnabled() {
-  return localStorage.getItem(POLL_SOUND_KEY) !== '0';
-}
-
-export function setPollSoundEnabled(enabled: boolean) {
-  localStorage.setItem(POLL_SOUND_KEY, enabled ? '1' : '0');
-}
-
-export function playPollSound() {
-  if (!pollSoundEnabled()) return;
-  const audio = new Audio('/sounds/fundship-poll.wav');
-  audio.volume = 0.7;
-  void audio.play().catch(() => {
-    // Browsers can block audio until the page has received a user gesture.
-  });
 }
 
 function applicationServerKey(value: string) {
@@ -92,7 +70,9 @@ export async function webPushState(): Promise<WebPushState> {
       configured: false,
       permission: 'unsupported',
       subscribed: false,
-      explanation: 'This browser or operating system does not support web push.',
+      explanation: isApple && !isStandalonePwa()
+        ? 'Works once it’s on your Home Screen'
+        : 'This browser can’t show notifications.',
     };
   }
   try {
@@ -104,7 +84,7 @@ export async function webPushState(): Promise<WebPushState> {
         configured: false,
         permission: Notification.permission,
         subscribed: false,
-        explanation: 'Installable web features become available in the production build.',
+        explanation: 'Available once the app is deployed.',
       };
     }
     const subscription = await registration.pushManager.getSubscription();
@@ -113,7 +93,7 @@ export async function webPushState(): Promise<WebPushState> {
       configured: config.supported,
       permission: Notification.permission,
       subscribed: Boolean(subscription && config.subscribed),
-      explanation: config.supported ? undefined : 'Web push is not configured on this deployment.',
+      explanation: config.supported ? undefined : 'Not set up on this server yet.',
     };
   } catch (error) {
     return {
@@ -121,16 +101,17 @@ export async function webPushState(): Promise<WebPushState> {
       configured: false,
       permission: Notification.permission,
       subscribed: false,
-      explanation: error instanceof Error ? error.message : 'Could not check web push support.',
+      explanation: error instanceof Error ? error.message : 'Couldn’t check notifications.',
     };
   }
 }
 
-export async function enableWebPollPush() {
-  const config = await request<{ supported: boolean; publicKey: string | null }>('/push/config');
-  if (!config.supported || !config.publicKey) throw new Error('Web push is not configured on this deployment.');
+export async function enableNotifications() {
+  // First, because iPhones only ask right after a tap, not after waiting for the server.
   const permission = await Notification.requestPermission();
-  if (permission !== 'granted') throw new Error('Notification permission was not granted.');
+  if (permission !== 'granted') throw new Error('Allow notifications for Fundship in your settings first.');
+  const config = await request<{ supported: boolean; publicKey: string | null }>('/push/config');
+  if (!config.supported || !config.publicKey) throw new Error('Notifications aren’t set up on this server yet.');
   const registration = await navigator.serviceWorker.getRegistration()
     || await navigator.serviceWorker.register('/sw.js', { scope: '/' });
   const existing = await registration.pushManager.getSubscription();
@@ -144,13 +125,14 @@ export async function enableWebPollPush() {
   });
 }
 
-export async function disableWebPollPush() {
-  const registration = await navigator.serviceWorker.ready;
-  const subscription = await registration.pushManager.getSubscription();
+export async function disableNotifications() {
+  const registration = await navigator.serviceWorker?.getRegistration();
+  const subscription = await registration?.pushManager?.getSubscription();
   if (!subscription) return;
+  // Also without a connection: the server forgets a subscription once it stops working.
   await request('/push/subscribe', {
     method: 'DELETE',
     body: JSON.stringify({ endpoint: subscription.endpoint }),
-  });
+  }).catch(() => undefined);
   await subscription.unsubscribe();
 }

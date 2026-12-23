@@ -1,5 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="142" fill="#173b35"/>
-  <circle cx="408" cy="92" r="82" fill="#dd704a" opacity=".9"/>
-  <text x="256" y="338" text-anchor="middle" font-family="serif" font-size="285" font-weight="700" fill="#fff">स</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <rect width="108" height="108" rx="30" fill="#173b35"/>
+  <g transform="translate(54 54) scale(.72) translate(-57.5 -54.5)">
+    <path d="M27 20h55v15H44v14h30v15H44v24H27z" fill="#fff"/>
+    <circle cx="78" cy="79" r="10" fill="#dd704a"/>
+  </g>
 </svg>

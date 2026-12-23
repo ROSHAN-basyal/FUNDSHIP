@@ -44,6 +44,12 @@ final class SecureSessionStore {
             .apply();
     }
 
+    /** Every use restarts the 30 days on the server. This keeps up with it. */
+    void extend(long endsAt) {
+        if (prefs.getString("ciphertext", "").isEmpty() || endsAt <= prefs.getLong("expiresAt", 0) + 60_000) return;
+        prefs.edit().putLong("expiresAt", endsAt).apply();
+    }
+
     String load() throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, Base64.decode(prefs.getString("iv", ""), Base64.NO_WRAP)));

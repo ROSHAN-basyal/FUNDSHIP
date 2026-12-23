@@ -1,7 +1,7 @@
 # Android background notifications
 
-FUNDSHIP uses Firebase Cloud Messaging (FCM) to deliver new polls and incoming
-payment requests when the Android activity is closed or has been removed from
+FUNDSHIP uses Firebase Cloud Messaging (FCM) to deliver new requests
+when the Android activity is closed or has been removed from
 Recents. This is a server-triggered, event-driven path: the app does not keep a
 foreground service alive and does not poll the backend while closed.
 
@@ -11,17 +11,15 @@ foreground service alive and does not poll the backend while closed.
    registration token and registers it through the authenticated FUNDSHIP API.
 2. The registration is tied to that exact remembered server session. Logging
    out or session expiry removes it automatically.
-3. Creating an approved poll or incoming payment request sends a high-priority
-   FCM data message from Vercel.
+3. Lending to someone sends them a high-priority FCM data message from Vercel.
 4. `FundshipMessagingService` receives the message even without a visible app
-   activity and immediately reuses `PollNotificationManager` or
-   `PaymentNotificationManager`. No network fetch is required before display.
-5. A local delivered-ID set prevents the foreground reconciliation path from
-   alerting twice when the user later opens FUNDSHIP.
+   activity and shows it through `PaymentNotificationManager`. No network fetch
+   is required before display. If the app is open, it syncs instead and the
+   request appears on Home.
+5. Tapping the notification opens that request. Once it is answered anywhere,
+   the next sync takes the notification down.
 
-Only `poll_open` and `payment_request` events use this Android phone-push path.
-Chat, invitations, connection changes, poll results, and other inbox activity
-remain in-app only.
+Only `payment_request` events use this path. Connection requests appear on Home.
 
 ## Firebase setup
 
@@ -55,7 +53,3 @@ does not bundle the heavier Firebase Admin SDK into the Vercel function.
   delivering messages until the user opens the app again.
 - High-priority delivery is intended for visible, time-sensitive notifications,
   but no internet push system can guarantee an exact delivery time.
-- Android 14+ restricts full-screen intents to calling/alarm use cases. FUNDSHIP
-  uses its existing full-screen poll presentation only where Android reports the
-  permission is available; otherwise Android shows the high-importance heads-up
-  and lock-screen notification with the same poll actions.

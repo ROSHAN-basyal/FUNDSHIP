@@ -1,5 +1,5 @@
 import type { Bootstrap } from '../types';
-import { ApiError, rememberBootstrap, request } from './api';
+import { ApiError, request } from './api';
 
 const DB_NAME = 'fundship-offline-v1';
 const DB_VERSION = 1;
@@ -97,15 +97,15 @@ async function decryptPayload(database: IDBDatabase, item: StoredPayment) {
   return JSON.parse(new TextDecoder().decode(decrypted)) as Record<string, unknown>;
 }
 
-function announce(detail?: unknown) {
-  window.dispatchEvent(new CustomEvent(QUEUE_CHANGED_EVENT, { detail }));
+/** `crypto.randomUUID` is missing on plain http (trying the app over Wi-Fi) and before iOS 15.4. */
+function newId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function put(item: StoredPayment) {
-  const database = await openDatabase();
-  await idbRequest(database.transaction(QUEUE_STORE, 'readwrite').objectStore(QUEUE_STORE).put(item));
-  database.close();
-  announce();
+function announce(detail?: unknown) {
+  window.dispatchEvent(new CustomEvent(QUEUE_CHANGED_EVENT, { detail }));
 }
 
 async function patch(id: string, changes: Partial<StoredPayment>) {
@@ -141,7 +141,7 @@ export async function enqueuePayment(input: {
   await idbRequest(database.transaction(QUEUE_STORE, 'readwrite').objectStore(QUEUE_STORE).put(item));
   await idbRequest(database.transaction(META_STORE, 'readwrite').objectStore(META_STORE).put(input.userId, 'active-user-id'));
   database.close();
-  await scheduleBackgroundSync();
+  void scheduleBackgroundSync();
   announce();
   return item.id;
 }
@@ -168,12 +168,11 @@ export async function listQueuedPayments(userId: string): Promise<QueuedPayment[
   const stored = await idbRequest(
     database.transaction(QUEUE_STORE, 'readonly').objectStore(QUEUE_STORE).index('userId').getAll(userId),
   ) as StoredPayment[];
-  const sent = stored.filter(item => item.status === 'sent').sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const remove = new Set(sent.slice(50).map(item => item.id));
-  for (const id of remove) {
-    await idbRequest(database.transaction(QUEUE_STORE, 'readwrite').objectStore(QUEUE_STORE).delete(id));
+  // Sent items already show up in the ledger, so there is nothing left to keep.
+  for (const item of stored.filter((entry) => entry.status === 'sent')) {
+    await idbRequest(database.transaction(QUEUE_STORE, 'readwrite').objectStore(QUEUE_STORE).delete(item.id));
   }
-  const retained = stored.filter(item => !remove.has(item.id));
+  const retained = stored.filter((item) => item.status !== 'sent');
   const result = await Promise.all(retained.map(async (item) => ({
     ...item,
     payload: await decryptPayload(database, item),
@@ -192,19 +191,21 @@ export async function submitPaymentRequest(input: {
   purpose: string;
   online: boolean;
 }): Promise<{ queued: boolean; data?: Bootstrap }> {
-  const id = crypto.randomUUID();
+  const id = newId();
   const payload = { ...input.payload, clientRequestId: id };
   if (input.online) {
     try {
-      const data = rememberBootstrap(await request<Bootstrap>(input.path, {
+      const data = await request<Bootstrap>(input.path, {
         method: 'POST',
         body: JSON.stringify(payload),
-      }));
+      });
       return { queued: false, data };
     } catch (error) {
       if (!(error instanceof ApiError) || !error.network) throw error;
     }
   }
+  // Nothing is kept unencrypted, and plain http has no encryption.
+  if (!crypto.subtle) throw new ApiError('Can’t reach Fundship. Check your connection.', 0, true);
   await enqueuePayment({ ...input, id, payload });
   return { queued: true };
 }
@@ -219,10 +220,10 @@ export async function syncQueuedPayments(userId: string) {
     if (item.status === 'failed') continue;
     await patch(item.id, { status: 'sending', lastError: undefined });
     try {
-      latest = rememberBootstrap(await request<Bootstrap>(item.path, {
+      latest = await request<Bootstrap>(item.path, {
         method: 'POST',
         body: JSON.stringify(item.payload),
-      }));
+      });
       await patch(item.id, { status: 'sent', attempts: item.attempts + 1, nextAttemptAt: undefined });
       synced += 1;
     } catch (error) {
@@ -249,16 +250,24 @@ export async function syncQueuedPayments(userId: string) {
 
 export async function retryQueuedPayment(id: string) {
   await patch(id, { status: 'pending', attempts: 0, lastError: undefined, nextAttemptAt: undefined });
-  await scheduleBackgroundSync();
+  void scheduleBackgroundSync();
+}
+
+export async function removeQueuedPayment(id: string) {
+  const database = await openDatabase();
+  await idbRequest(database.transaction(QUEUE_STORE, 'readwrite').objectStore(QUEUE_STORE).delete(id));
+  database.close();
+  announce();
 }
 
 export async function scheduleBackgroundSync() {
   if (!('serviceWorker' in navigator)) return false;
   try {
-    const registration = await navigator.serviceWorker.ready;
+    // Not `.ready`: that never settles when no worker could be registered.
+    const registration = await navigator.serviceWorker.getRegistration();
     const sync = (registration as ServiceWorkerRegistration & {
       sync?: { register(tag: string): Promise<void> };
-    }).sync;
+    } | undefined)?.sync;
     if (!sync) return false;
     await sync.register('fundship-payment-sync');
     return true;

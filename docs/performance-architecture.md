@@ -6,9 +6,8 @@ This redesign targets the latency a user feels, not only server benchmark number
 
 - Show a signed-in Android user's last verified screen in under 100 ms after process start.
 - Keep an unchanged foreground sync to an authentication lookup plus one indexed revision lookup.
-- Keep snapshot query count constant as groups and polls grow; no per-group or per-poll queries.
-- Transfer only new chat messages after the initial page load.
-- Remove schema changes, demo cleanup, connection backfills, and retention cleanup from interactive requests.
+- Keep snapshot query count constant as the ledger grows.
+- Keep schema changes, demo cleanup, and retention cleanup out of interactive requests.
 - Preserve the existing API and UI while the faster sync protocol is rolled out.
 - Keep the system within the Vercel and Supabase free tiers: one database, one API deployment, no Redis or queue dependency.
 
@@ -18,36 +17,17 @@ D.C.). The production database region must be confirmed before pinning the funct
 region: the function should execute close to the database, while the Android cache
 hides most user-to-server round-trip time.
 
-## Previous request path
-
-The previous bootstrap path did all of the following synchronously:
-
-1. delete demo data;
-2. backfill group connections;
-3. evaluate overdue polls;
-4. query account state;
-5. query each group's members, invitations, polls, and messages;
-6. query every poll's votes;
-7. return the complete account after almost every mutation.
-
-This made database round trips grow with the number of groups and polls. Android then
-rebuilt the complete screen. Every attached group page also downloaded up to 200 chat
-messages every five seconds. The web client downloaded the complete account every
-eight seconds.
-
 ## Target topology
 
 ```text
 Android UI
   ├─ private last-known snapshot (instant startup)
   ├─ optimistic/current screen state
-  └─ revision + chat cursors
+  └─ revision
           │ HTTPS
           ▼
 Vercel function (thin authorization and domain rules)
   ├─ GET /sync?after=<revision> → unchanged or one new snapshot
-  ├─ cursor-based chat reads
-  ├─ minimal responses for high-frequency writes
   └─ fixed-query snapshot assembler
           │ transaction-pooler connection
           ▼
@@ -78,18 +58,20 @@ the existing biometric/MPIN flow.
 - Production schema changes are SQL migrations, never request middleware.
 - Interactive code does not perform retention cleanup or repair old data.
 - Snapshot assembly uses a fixed set of batched queries and in-memory grouping.
-- Group mutations update all current members' revisions.
 - Payment mutations update payer, payee, and initiator revisions.
 - Notifications update their recipient's revision.
-- Accepted group membership creates only the missing connections for that group.
 - The transaction pooler remains in transaction mode with prepared statements off.
 
-## Poll deadlines and maintenance
+## Maintenance
 
-Poll evaluation is correctness-critical. A lightweight, indexed due-poll check is
-throttled in interactive sync and also run by the scheduled maintenance route.
-Expensive retention, notification hydration, historical backfills, and data repair
-run only in maintenance or migrations. This avoids placing unrelated cleanup on login.
+Expired sessions, old idempotency records, and what is left in the retired chat and
+poll tables are removed by the scheduled maintenance route, never while someone waits.
+
+## Rendering
+
+A sync answers "nothing changed" most of the time, and then nothing is drawn. When
+something did change, both clients update only the entries that differ, so scrolling
+and half-typed text stay where they are.
 
 ## Deployment
 
@@ -105,7 +87,7 @@ run only in maintenance or migrations. This avoids placing unrelated cleanup on 
 
 1. Add revision state and indexes with a backward-compatible migration.
 2. Replace N+1 snapshot assembly and remove request-time migration/repair.
-3. Add `/sync`, cursor chat, and minimal high-frequency responses.
+3. Add `/sync`.
 4. Add Android snapshot persistence and lifecycle-aware non-overlapping sync.
 5. Move the web fallback to cached revision sync.
 6. Run correctness, migration, load-shape, Android lint/unit, and production smoke tests.

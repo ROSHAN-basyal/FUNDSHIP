@@ -19,6 +19,7 @@ import javax.crypto.spec.GCMParameterSpec;
 final class SnapshotStore {
     private static final String PREFS = "fundship_last_verified_snapshot";
     private static final String VALUE = "snapshot";
+    private static final String VERSION = "version_code";
     private static final String KEY_ALIAS = "fundship_snapshot_v1";
     private final SharedPreferences preferences;
 
@@ -42,7 +43,9 @@ final class SnapshotStore {
             if (raw == null || raw.isEmpty()) return null;
             JSONObject value = new JSONObject(raw);
             if (value.optJSONObject("user") == null) return null;
-            if (encrypted.isEmpty()) save(value);
+            // An older app version stored an older shape. Asking for everything again replaces it.
+            if (preferences.getInt(VERSION, 0) != BuildConfig.VERSION_CODE) value.put("revision", 0);
+            else if (encrypted.isEmpty()) save(value);
             return value;
         } catch (Exception ignored) {
             clear();
@@ -59,6 +62,7 @@ final class SnapshotStore {
             preferences.edit()
                 .putString("ciphertext", Base64.encodeToString(encrypted, Base64.NO_WRAP))
                 .putString("iv", Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
+                .putInt(VERSION, BuildConfig.VERSION_CODE)
                 .remove(VALUE)
                 .apply();
         } catch (Exception ignored) {}
