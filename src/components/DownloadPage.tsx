@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { androidRelease as release } from '../../shared/android-release';
 import { isAndroid, isApple } from '../lib/browser';
 import { isStandalonePwa } from '../lib/pwa';
 import { Avatar } from './Avatar';
@@ -7,15 +8,7 @@ import { Logo } from './Logo';
 import { BalanceTile } from './Money';
 import './download-page.css';
 
-/** The published APK. Change all of it together, once the new file is in Supabase Storage. */
-const release = {
-  url: 'https://oqjdchmbfpbuqulfvbbe.supabase.co/storage/v1/object/public/app-releases/FUNDSHIP-3.0-native.apk?download=FUNDSHIP-3.0-native.apk',
-  version: '3.0-native',
-  versionCode: 6,
-  fileSize: '4.1 MB',
-  minimumAndroid: 'Android 7.0 or newer',
-  sha256: '2e50e516997c5f8e7ff5a6c89bcec354eaa32356856015c24efe8924dbfe1152',
-};
+const megabytes = `${(release.fileSizeBytes / 1024 / 1024).toFixed(1)} MB`;
 
 const STEPS = [
   ['Download the file', 'Your browser saves it like any other download.'],
@@ -80,7 +73,7 @@ export function DownloadPage() {
             ) : (
               <>
                 <a className="button" href={release.url} rel="noopener">Download for Android</a>
-                <p className="meta">{release.fileSize} · {release.minimumAndroid} · Version {release.version}</p>
+                <p className="meta">{megabytes} · Android 7.0 or newer · Version {release.versionName}</p>
               </>
             )}
           </div>

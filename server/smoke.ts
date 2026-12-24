@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { androidRelease, androidUpdateFor } from '../shared/android-release.js';
 
 const temp = mkdtempSync(join(tmpdir(), 'fundship-smoke-'));
 const database = join(temp, 'smoke.db');
@@ -110,22 +111,26 @@ async function checkFoundation(u1: string) {
   await api('/cron/maintenance', u1);
 }
 
-async function checkAppUpdates(db: DatabaseSync) {
-  const now = new Date().toISOString();
-  db.prepare(`INSERT INTO app_releases
-    (platform,version_code,version_name,priority,minimum_supported_version_code,apk_url,sha256,
-     file_size_bytes,title,message,release_notes,active,released_at,created_at,updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-    'android', 5, '2.3-native', 'mandatory', 5,
-    'https://example.supabase.co/storage/v1/object/public/app-releases/FUNDSHIP-2.3-native.apk',
-    'a'.repeat(64), 5_000_000, 'Update required', 'Install the latest FUNDSHIP beta.', 'Update manager',
-    1, now, now, now,
+async function checkAppUpdates() {
+  const ask = async (versionCode: number) => (await call(`/app-update?platform=android&versionCode=${versionCode}`, {})).body;
+  const { versionCode, sha256, url } = androidRelease;
+  const current = await ask(versionCode);
+  assert(!current.updateAvailable && !current.mandatory, 'The current version was asked to update');
+  const lostKey = await ask(5);
+  assert(lostKey.updateAvailable && lostKey.mandatory, 'Version 2.3 was not stopped');
+  assert(/Uninstall/.test(lostKey.message) && lostKey.message.includes('/download') && lostKey.message.length <= 500, 'Version 2.3 was not told to reinstall');
+  // Every field below decides in AppUpdatePolicy.java whether the app shows anything at all.
+  assert(
+    lostKey.latestVersionCode === versionCode && lostKey.latestVersionName && lostKey.fileSizeBytes > 0
+      && lostKey.sha256 === sha256 && /^[0-9a-f]{64}$/.test(sha256) && lostKey.apkUrl === url && url.startsWith('https://'),
+    'The app would ignore this release',
   );
-  const older = await call('/app-update?platform=android&versionCode=4', {});
-  assert(older.body.updateAvailable && older.body.mandatory && older.body.latestVersionCode === 5, 'Mandatory update was not returned');
-  const current = await call('/app-update?platform=android&versionCode=5', {});
-  assert(!current.body.updateAvailable && !current.body.mandatory, 'Current release was blocked');
-  assert((await call('/app-update?platform=android&versionCode=0', {})).status === 400, 'Invalid version was accepted');
+  const next = androidUpdateFor(6, { ...androidRelease, versionCode: 7, required: true });
+  assert(next.updateAvailable && next.mandatory && next.title === androidRelease.title, 'The next version would not reach 3.0');
+  assert(!androidUpdateFor(6, { ...androidRelease, versionCode: 7 }).mandatory, 'A normal update could not be put off');
+  for (const wrong of ['platform=android&versionCode=0', 'platform=android&versionCode=x', 'platform=ios&versionCode=5']) {
+    assert((await call(`/app-update?${wrong}`, {})).status === 400, `${wrong} was accepted`);
+  }
 }
 
 async function checkOnboarding(db: DatabaseSync) {
@@ -393,7 +398,7 @@ try {
     login('RB-001', '12345678'), login('NP-002', '123456789'), login('SA-003', 'welcome123'), login('ZZ-006', 'welcome123'),
   ]);
   await checkFoundation(u1);
-  await checkAppUpdates(db);
+  await checkAppUpdates();
   await checkOnboarding(db);
   await checkStaysSignedIn(db);
   await checkConnections(u1, u6);

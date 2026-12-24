@@ -28,8 +28,9 @@ falls back to the HTTPS APK link in the device browser.
   enterprise privileges.
 - The release APK must keep the package ID `com.sajilo.split` and use the same
   protected release signing key as every prior public build.
-- Version `2.3-native` must be installed manually once on devices running an
-  older build because those builds do not contain this update manager.
+- Builds before `2.3-native` do not contain this update manager. `2.3-native` was signed
+  with a key that is lost. People on any of these install the current version by hand,
+  once.
 - A cached mandatory policy remains blocking if the device temporarily loses
   connectivity. The Download Manager can queue the request until connectivity
   returns.
@@ -37,8 +38,8 @@ falls back to the HTTPS APK link in the device browser.
 ## Release safety
 
 - APK URLs must use HTTPS and should be immutable Supabase Storage object names.
-- Only the backend reads `app_releases`; Supabase RLS exposes no anonymous write
-  policy.
-- Activate a policy only after the public download has been checksum-verified.
+- The release is described in `shared/android-release.ts` and changes only with a
+  deployment.
+- Push it only after `npm run android:release:check` has passed.
 - For rollback, publish a newer version code containing the rollback code.
   Android does not accept a lower version code as an in-place update.

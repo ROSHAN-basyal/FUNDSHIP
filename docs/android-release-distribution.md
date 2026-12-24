@@ -67,7 +67,7 @@ Use one public bucket with these settings:
 Upload releases using immutable, versioned names such as:
 
 ```text
-FUNDSHIP-2.3-native.apk
+FUNDSHIP-3.0-native.apk
 ```
 
 Do not overwrite or delete old version paths. Versioned objects avoid stale CDN caches and
@@ -76,13 +76,12 @@ make rollback straightforward.
 The public URL format is:
 
 ```text
-https://PROJECT_REF.supabase.co/storage/v1/object/public/app-releases/FUNDSHIP-2.3-native.apk?download=FUNDSHIP-2.3-native.apk
+https://PROJECT_REF.supabase.co/storage/v1/object/public/app-releases/FUNDSHIP-3.0-native.apk?download=FUNDSHIP-3.0-native.apk
 ```
 
-The download page takes this complete URL from `release` in
-`src/components/DownloadPage.tsx`, next to the version, size and SHA-256 of the same
-file. It is public, not a secret. The Vercel variable `VITE_ANDROID_APK_URL` is no
-longer read.
+This complete URL goes into `shared/android-release.ts`, next to the version, size and
+SHA-256 of the same file. The download page and the update prompt in the app both read
+it from there. It is public, not a secret.
 
 ## Native update manager
 
@@ -97,46 +96,36 @@ its byte length, SHA-256, package name, version code, and signing certificate,
 then opens Android's package installer. Android still requires the user to
 approve both the install-source setting (once per device) and the final update.
 
-The release policy is stored in `app_releases`. Do not publish the policy until
-the immutable APK is publicly downloadable. The publishing command downloads
-the public APK itself and refuses to activate it when the checksum differs:
+The answer comes from `shared/android-release.ts`, so a release is announced by
+deploying that file. Nothing has to be entered in the database; the table `app_releases`
+is no longer read. Set `required: true` only when older versions would stop working:
+the prompt then cannot be closed.
+
+Check that people can really install what the file describes:
 
 ```bash
-DATABASE_URL='SUPABASE_TRANSACTION_POOLER_URL' DATABASE_SSL=require \
-  npm run android:release:publish -- \
-  --version-code 6 \
-  --version-name 2.4-native \
-  --priority mandatory \
-  --minimum-supported-version-code 6 \
-  --apk-url 'https://PROJECT_REF.supabase.co/storage/v1/object/public/app-releases/FUNDSHIP-2.4-native.apk?download=FUNDSHIP-2.4-native.apk' \
-  --sha256 'THE_64_CHARACTER_SHA256' \
-  --title 'FUNDSHIP update required' \
-  --message 'Install the latest version to continue using FUNDSHIP.' \
-  --release-notes 'A short user-facing summary of the release.'
+npm run android:release:check
 ```
 
-Use `--priority mandatory` and set `--minimum-supported-version-code` to the
-new version when every older build must update. For a dismissible update, use
-`--priority optional` and retain the oldest version that may continue in
-`--minimum-supported-version-code`.
+It downloads the public APK and compares its size, SHA-256, version code and signing
+certificate. `npm run build` runs it first, so Vercel does not publish the site, and
+nobody gets a prompt, while the link gives anything else.
 
 ## New signing key in 3.0
 
 The key that signed `2.3-native` was lost, so `3.0-native` (version code 6) is signed
-with a new one. Android refuses it as an update over 2.3: people remove the old app
-once and install 3.0 from `/download`. Do not publish a release policy for 3.0. The
-updater in 2.3 rejects the new signature, and a mandatory policy would lock those
-people out. Policies work again from the next version on, but set as mandatory they
-still lock out anyone left on 2.3.
+with a new one. Android and the updater in 2.3 refuse it as an update over 2.3. People
+on 2.3 therefore get a notice that asks them to remove the old app once and install the
+new one from `/download`. It covers the old app and cannot be closed; entries saved
+offline are still sent behind it. To let them use 2.3 again, change `mandatory` in
+`shared/android-release.ts` and push. From 3.0 on, updates install from inside the app.
 
 ## Publishing a later version
 
 1. Increase `versionCode` and `versionName` in `andriod/app/build.gradle`.
 2. Build and verify the release APK.
 3. Upload it to a new versioned Supabase Storage path.
-4. Update `release` in `src/components/DownloadPage.tsx`: address, version, size, SHA-256.
-5. Build, test, commit, push, and deploy the backend and download page.
-6. Run `npm run android:release:publish` with the verified artifact metadata.
-
-Publishing the database policy is deliberately last. This prevents devices
-from being blocked by a mandatory release whose APK is not yet available.
+4. Fill in `shared/android-release.ts`: version, address, size, SHA-256, date and the
+   words people see in the prompt.
+5. Run `npm run android:release:check`, then test, commit and push to `main`. The
+   download page and the prompt inside the app change together.
